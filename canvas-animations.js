@@ -164,36 +164,11 @@ function AnimationManager(frame, opts){
 	this.order=[];
 	this.current=null;
 	this.lastSwitch=js.global ? js.global.uptime : time();
-	this.interval = this.opts.switch_interval || 30; // seconds
+	this.interval = this.opts.switch_interval || 30; // seconds (external scheduler will trigger switches)
 	this.prevName = null;
 	this.fps = Math.max(1, this.opts.fps || 8);
 	this._ownedFrames=[]; // frames created by animations (child frames) to close on dispose
-	// If Timer is available, prefer event-driven scheduling over manual Date.now comparisons.
-	this.timer = (typeof Timer === 'function') ? new Timer() : null;
-	if(this.timer){
-		var self=this;
-		// Animation frame event
-		this._renderEvent = this.timer.addEvent(Math.floor(1000/this.fps), true, function(){
-			// Idle gating
-			if(self.opts.idle_only && typeof self.opts.last_key_time === 'number'){
-				var idleForSec = time() - self.opts.last_key_time;
-				var graceSec = (self.opts.idle_grace_ms||750)/1000;
-				if(idleForSec < graceSec) return; // skip this frame silently
-			}
-			if(!self.current) self.start();
-			if(!self.current) return;
-			try { self.current.tick(); } catch(e) { try{ log(LOG_ERR,'animation tick error '+(self.prevName||'?')+': '+e);}catch(_){}; throw e; }
-		}, [], this);
-		// Switch event (only if interval > 0)
-		if(this.interval>0){
-			this._switchEvent = this.timer.addEvent(this.interval*1000, true, function(){
-				self.start();
-			}, [], this);
-		}
-	} else {
-		// Fallback manual scheduler fields
-		this._nextRenderTime = Date.now();
-	}
+	// Internal timers removed; external owner drives switching & rendering.
 }
 AnimationManager.prototype.add = function(name, ctor){ this.animations[name]=ctor; this.order.push(name); };
 AnimationManager.prototype._pickNext = function(){
@@ -243,39 +218,12 @@ AnimationManager.prototype.start = function(name){
 };
 AnimationManager.prototype.tick = function(){
 	if(!this.frame) return;
-	if(this.timer){
-		// Drive the event timer; events handle rendering & switching.
-		this.timer.cycle();
-	} else {
-		// Fallback legacy loop (if event-timer not available)
-		if(!this.current) this.start();
-		if(!this.current) return;
-		if(this.opts.idle_only && typeof this.opts.last_key_time === 'number'){
-			var idleForSec = time() - this.opts.last_key_time;
-			var graceSec = (this.opts.idle_grace_ms||750)/1000;
-			if(idleForSec < graceSec) return;
-		}
-		var now = Date.now();
-		if(now < this._nextRenderTime) return;
-		this._nextRenderTime = now + Math.floor(1000/this.fps);
-		if(this.interval>0 && (time()-this.lastSwitch)>=this.interval){
-			this.start();
-		}
-		try { this.current.tick(); } catch(e) { try{ log(LOG_ERR,'animation tick error '+(this.prevName||'?')+': '+e);}catch(_){}; throw e; }
-	}
+	if(!this.current) this.start();
+	if(!this.current) return;
+	try { this.current.tick(); } catch(e) { try{ log(LOG_ERR,'animation tick error '+(this.prevName||'?')+': '+e);}catch(_){}; throw e; }
 };
 AnimationManager.prototype.dispose = function(){
-	// Stop timer events
-	try {
-		if(this.timer){
-			// Best-effort removal of events
-			if(this._renderEvent && typeof this.timer.removeEvent === 'function') try{ this.timer.removeEvent(this._renderEvent); }catch(e){}
-			if(this._switchEvent && typeof this.timer.removeEvent === 'function') try{ this.timer.removeEvent(this._switchEvent); }catch(e){}
-			if(typeof this.timer.clearEvents === 'function') try{ this.timer.clearEvents(); }catch(e){}
-			if(typeof this.timer.killEvents === 'function') try{ this.timer.killEvents(); }catch(e){}
-			if(typeof this.timer.dispose === 'function') try{ this.timer.dispose(); }catch(e){}
-		}
-	} catch(e){}
+	// No internal timers to stop now.
 	// Dispose current animation
 	try { if(this.current && this.current.dispose) this.current.dispose(); } catch(e){}
 	this.current=null;
