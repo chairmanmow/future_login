@@ -4,7 +4,8 @@ try { log(LOG_DEBUG,'future-login top-level start'); } catch(e) {}
 // Minimal state-driven login module skeleton for Synchronet
 // Focus: Core logic and state transitions (no advanced UI yet)
 // Will be extended with frames/visuals later.
-
+require("userdefs.js", "USER_MOUSE");
+load('/sbbs/xtrn/future-login/random-ansi.js'); //require("./future-login/random-ansi.js", "RandomAnsi");
 load('sbbsdefs.js');
 load('frame.js');
 log("LOADING FUTURELOGIN MODULE 3");
@@ -16,6 +17,7 @@ try {
     try { log(LOG_DEBUG,'future-login avatars-float module loaded'); } catch(e) {}
 } catch(e) { try { log(LOG_ERR,'future-login avatars-float load failed: '+e); } catch(_) {} }
 
+console.autoterm |= USER_MOUSE;
 (function(){
 // Polyfill for environments lacking Object.assign (older Synchronet JS engines)
 if(typeof Object.assign !== 'function') {
@@ -46,6 +48,8 @@ var UI = {
     STATUS_FG: WHITE,
     HEADER_FG: MAGENTA
 };
+// Header gradient palette (cyclic). Use simple bright colors; can be overridden later.
+var HEADER_GRADIENT = [LIGHTMAGENTA, LIGHTRED, YELLOW, LIGHTGREEN, LIGHTCYAN, LIGHTBLUE, LIGHTCYAN, LIGHTGREEN, YELLOW, LIGHTRED];
 
 var xtrnPath = '/sbbs/xtrn/future-login/'
 // Configuration: absolute path only (no modopts, no search)
@@ -98,6 +102,7 @@ if(opts.confirm_email_address === undefined) opts.confirm_email_address = false;
 if(opts.inactive_hangup === undefined) opts.inactive_hangup = 30;
 if(opts.transparent_menu === undefined) opts.transparent_menu = true; // allow menu to overlay animation
 if(opts.disable_animations === undefined) opts.disable_animations = false; // test aid: set true to skip animations
+if(opts.header_gradient === undefined) opts.header_gradient = true;
 
 // Adjust inactivity (mirrors logic in stock login)
 try {
@@ -144,7 +149,7 @@ function FutureLogin(){
     this.animMgr = null;
     this._initAnimations();
     this._lastMenuDraw = 0;
-    this._lastStatusShown = '';
+    this._lastStatusShown = null; // null sentinel ensures first _updateState() triggers draw if needed
     // Input handling parameters
     this.inputPollMs = (opts.input_poll_ms && opts.input_poll_ms>0)? opts.input_poll_ms : 5; // mswait between loop iterations
     // Enhanced menu metadata
@@ -164,17 +169,33 @@ function FutureLogin(){
     this._loginErrors = 0;
     this._user = null;
     this._email = null;
-}
+    // Force initial menu render so first item is highlighted immediately
+    this._forceFullRedraw = true;
+    try { this._renderMenu(); } catch(_initDrawErr) {}
+    // Header gradient animation state
+    this._headerText = system.name;
+    this._headerGradOffset = 0;
+    this._lastHeaderGradTick = 0;
+    this._headerGradFps = 8.1; // target frames per second for header gradient
+};
 
 // --- Input Helpers ------------------------------------------------------
 // Read a single key or arrow sequence for the menu. Returns a normalized token:
 // 'UP','DOWN','LEFT','RIGHT','ESC','ENTER','CHAR:<c>' or null
 FutureLogin.prototype._readKeyboardInput = function(){
     try {
-        var k = console.inkey(K_NOECHO|K_NOSPIN,60);
+        if(this.animMgr == null) return;
+        var fastest = this.animMgr.fps > this._headerGradFps ? this.animMgr.fps: this._headerGradFps;
+        var faster = fastest - (0.1 * fastest)
+        var k = console.inkey(K_NOECHO|K_NOSPIN,faster);
         if(!k) return;
         if(!this.promptMode){
-            if(this.debug) log('future-login key='+JSON.stringify(k));
+            log('future-login key='+JSON.stringify(k));
+            this.msgFrame.clear();
+            this.msgFrame.trasparent = true;
+            this.promptFrame.clear();
+            this.promptFrame.transparent = true;
+            this.promptFrame.cycle();
             this._applyMenuInput(k);
             this._updateState();
             return;
@@ -247,10 +268,9 @@ FutureLogin.prototype._releaseModules = function(){
 };
 
 // Centralized cleanup to free frames, animations, timers, references.
-FutureLogin.prototype.cleanupAndExit = function(reason){
-    // Idempotent guard
-    if(this._cleaned) return; this._cleaned=true;
-    try { if(this.debug) log(LOG_DEBUG,'future-login cleanup start reason='+(reason||'')); } catch(e){}
+FutureLogin.prototype.cleanupAndExit = function(cb, showAnsi){
+    log("CLEANUP AND EXIT")
+    console.clear(WHITE | BG_BLACK, false);
     // Stop animation manager & underlying timer events
     try { if(this.animMgr){ try { this.animMgr.dispose(); } catch(e){} } } catch(e){}
     // Close frames explicitly (prompt first, then others)
@@ -258,9 +278,16 @@ FutureLogin.prototype.cleanupAndExit = function(reason){
     // Null out heavy references to encourage GC in JS runtime
     try { this.animMgr=null; } catch(e){}
     try { this.rootFrame=this.canvasFrame=this.menuFrame=this.promptFrame=null; } catch(e){}
-    try { if(this.debug) log(LOG_DEBUG,'future-login cleanup complete'); } catch(e){}
     try { this._timer = null; } catch(e){}
-    console.clear(WHITE | BG_BLACK, false);
+    console.clear(WHITE | BG_BLACK, true);
+    if(showAnsi){
+        RandomAnsi(null, null,function(){
+        log("FIRING CALLBACK FROM RANDOM ANSI");
+        cb(true);
+    });
+    }  else {
+        cb(true);
+    }
 };
 
 FutureLogin.prototype._status = function(msg){ this.lastStatus = msg||''; };
@@ -269,21 +296,32 @@ FutureLogin.prototype._status = function(msg){ this.lastStatus = msg||''; };
 FutureLogin.prototype._updatePrompt = function(ch, isBackspace){
     if(!this.promptFrame) return;
     var f = this.promptFrame;
-    var label = this.promptLabel || '';
+    var rawLabel = this.promptLabel || '';
+    var sep = ' : ';
+    var label = rawLabel + sep; // visual label including separator
     var full = label + this.promptBuffer;
     if(full.length > f.width) full = full.substr(0,f.width);
     // Full redraw each keystroke (short line, simpler, fixes spacing artifact)
     try {
         f.gotoxy(1,1); f.attr=UI.PROMPT_LABEL_FG; f.putmsg(Array(f.width+1).join(' '));
-        f.gotoxy(1,1); f.attr=UI.PROMPT_LABEL_FG; f.putmsg(label);
-        var remain = f.width - label.length;
+        f.gotoxy(1,1); f.attr=UI.PROMPT_LABEL_FG; f.putmsg(rawLabel);
+        // Separator in yellow (or HOTKEY_FG if defined)
+        f.attr=YELLOW; f.putmsg(sep);
+        var remain = f.width - (rawLabel.length + sep.length);
         if(remain>0){
             var input = this.promptBuffer;
-            if(input.length>remain) input=input.substr(0,remain);
+            if(this.state === STATE.PASSWORD){
+                input = Array(input.length+1).join('*');
+            } else {
+                if(input.length>remain) input=input.substr(0,remain);
+            }
             f.attr=UI.PROMPT_INPUT_FG; f.putmsg(input);
         }
         f.cycle();
-        console.gotoxy(f.x + Math.min(full.length, f.width), f.y);
+        // Cursor after current input
+        var cursorCol = rawLabel.length + sep.length + this.promptBuffer.length;
+        if(cursorCol > f.width) cursorCol = f.width;
+        console.gotoxy(f.x + cursorCol, f.y);
     } catch(e){}
 };
 
@@ -307,19 +345,47 @@ FutureLogin.prototype._finishPrompt = function(result){
                 this.state = STATE.PASSWORD;
                 this.loginErrors = 0;
                 this._beginPrompt("Password:");  
+                this.msgFrame.putmsg(this._user.alias +  " located.", LIGHTGREEN);
             } else {
+                this.msgFrame.putmsg(this.promptBuffer +  " not found.", LIGHTRED);
+                this.promptFrame.clear();
+                this.msgFrame.cycle();
+                this.state = STATE.MENU;
+                this.promptMode = false;
+                this._updateState();
                 this._loginErrors++;
             }
             break;
          case STATE.PASSWORD:
             var pass = this.promptBuffer.toUpperCase();
             if(pass === this._user.security.password){
-                log('password success');
-                bbs.login(this._user.name,pass, pass);
-                this.cleanupAndExit();
-                bbs.logon();
+                var self = this;
+                this.msgFrame.putmsg("SUCCESS", LIGHTGREEN);
+                bbs.login(self._user.name,pass, pass);
+                this.cleanupAndExit(function (done){
+                    log('CALLBACK RECEIVED');
+                    self.state = STATE.DONE;
+                    self.done = true;
+                    bbs.logon();
+                    exit();
+                    return; 
+                }, false);
             } else {
+                this.promptBuffer = '';
+                this.msgFrame.clear();
+                this.msgFrame.putmsg("Password Incorrect!", LIGHTRED);
                 this._loginErrors++;
+                if(this._loginErrors > 3){
+                    this.msgFrame.putmsg("Too many failed login attempts.", RED);
+                    this.promptFrame.clear();
+                    this.msgFrame.cycle();
+                    this.state = STATE.MENU;
+                    this.promptMode = false;
+                    this._updateState();
+                } else {
+                    this.promptLabel = 'Try again';
+                    this._updatePrompt();
+                }
             }
             break;
         case STATE.FORGOT:
@@ -333,15 +399,23 @@ FutureLogin.prototype._finishPrompt = function(result){
                 // we've already checked their email once and it matches
                this._emailAcctInfo(email);
                this.state = STATE.MENU;
-               this._beginPrompt("Sent email to " + email);
-                this._email = null;
+               this.msgFrame.putmsg("Sent email to " + email, CYAN);
+               this.promptLabel = '';
+               this.promptBuffer = '';
+               this._email = null;
+               this.promptMode = false;
+               this._updatePrompt();
+               this._updateState();
             }
             if(this._email && email.toLowerCase() !== this._email.toLowerCase()){
                 this._loginErrors++;
+                this.msgFrame.putmsg("Email does not match " + this._email, RED);
+                this.promptLabel = '';
+                this.promptBuffer = '';
+                this.promptMode = false;
+                this._updatePrompt();
                 this._email = null;
                 this.state = STATE.MENU;
-               this.promptFrame.clear();
-               this.promptFrame.putmsg("Emails do not match " + email);
                this._updateState();
             }
 
@@ -380,16 +454,18 @@ FutureLogin.prototype._initFrames = function(){
         } else {
             this.headerSepFrame = null; // no spacer -> menu hugs header
         }
-        var mh = 8; // menu height
-        var menuY = opts.transparent_menu ? 3 : 4; // collapse blank row when transparent
+        var mh = 5; // menu height
+        var menuY = 4; // collapse blank row when transparent
     var menuAttr = opts.transparent_menu ? UI.MENU_FG : (BG_BLUE|UI.MENU_FG);
         this.menuFrame = new Frame(2,menuY,mw,mh,menuAttr,this.canvasFrame);
         if(opts.transparent_menu) try{ this.menuFrame.transparent = true; }catch(tf){}
         this.menuFrame.open();
         // Prompt line directly below menu. Always transparent so animation shows behind input.
-    this.promptFrame = new Frame(2,menuY+mh,mw,1,UI.PROMPT_LABEL_FG,this.canvasFrame);
+    this.promptFrame = new Frame(2,menuY+mh + 1,mw,1,UI.MENU_FG,this.canvasFrame);
         try { this.promptFrame.transparent = true; } catch(_pf) {}
         this.promptFrame.open();
+        this.msgFrame = new Frame(2,this.promptFrame.y - 1,mw,1,UI.MENU_FG,this.canvasFrame);
+        this.msgFrame.open();
     } catch(e){
         try{ log(LOG_WARNING,'future-login frames disabled: '+e); }catch(ee){}
         this.rootFrame = this.canvasFrame = this.menuFrame = this.promptFrame = this.headerFrame = this.headerSepFrame = null;
@@ -400,7 +476,7 @@ FutureLogin.prototype._initFrames = function(){
 FutureLogin.prototype._renderHeader = function(){
     if(!this.headerFrame) return;
     try{ this.headerFrame.clear(); }catch(e){}
-    var t='Future Login Menu';
+    var t=this._headerText || 'Future Login Menu';
     if(t.length>this.headerFrame.width) t=t.substr(0,this.headerFrame.width);
     this.headerFrame.gotoxy(1,1); this.headerFrame.attr=UI.HEADER_FG; this.headerFrame.putmsg('\x01n\x01h'+t); this.headerFrame.cycle();
     if(this.headerSepFrame){
@@ -411,6 +487,31 @@ FutureLogin.prototype._renderHeader = function(){
         else { sep=Array(this.headerSepFrame.width+1).join(' '); }
         this.headerSepFrame.gotoxy(1,1); this.headerSepFrame.attr=LIGHTGRAY; this.headerSepFrame.putmsg(sep); this.headerSepFrame.cycle();
     }
+};
+
+// Animate header gradient (lightweight). Each tick shifts palette offset and redraws with per-char color.
+FutureLogin.prototype._animateHeaderGradient = function(){
+    // if(!opts.header_gradient) return;
+    // // Throttle by fps
+    // var now = system.timer;
+    // var minDelta = 1/this._headerGradFps;
+    // if((now - this._lastHeaderGradTick) < minDelta) return;
+    // this._lastHeaderGradTick = now;
+    if(!this.headerFrame) return;
+    var text = this._headerText;
+    if(!text) return;
+    if(text.length>this.headerFrame.width) text = text.substr(0,this.headerFrame.width);
+    var off = this._headerGradOffset++;
+    var plen = HEADER_GRADIENT.length;
+    try {
+        this.headerFrame.gotoxy(1,1);
+        for(var i=0;i<text.length;i++){
+            var color = HEADER_GRADIENT[(off + i)%plen];
+            this.headerFrame.attr = color;
+            this.headerFrame.putmsg(text.charAt(i));
+        }
+        this.headerFrame.cycle();
+    } catch(e){}
 };
 
 FutureLogin.prototype._initAnimations = function(){
@@ -460,48 +561,32 @@ FutureLogin.prototype._initAnimations = function(){
                             if(self.animMgr) self.animMgr.start();
                         }, [], this);
                     }
+                    this._animateHeaderEvent = this._timer.addEvent(1000 / this._headerGradFps, true, function(){
+                        self._animateHeaderGradient();
+                    }, [], this);
                 } catch(timerErr){ try{ log(LOG_ERR,'future-login external timer setup failed: '+timerErr); }catch(_te){} }
             }
     } catch(e){ this.animMgr=null; }
 };
 
 FutureLogin.prototype._renderMenu = function(){
-    if(!this.menuFrame){
-        // Fallback raw console draw
-        console.print('\r\n');
-        for(var ri=0;ri<this.menuItems.length;ri++){
-            var raw=' '+(ri+1)+') '+this.menuItems[ri].label+ (ri===this.menuIndex?' <':'');
-            console.print(raw+'\r\n');
-        }
-        if(this.lastStatus) console.print('['+this.lastStatus+']\r\n');
-        return;
-    }
-    var f=this.menuFrame;
-    var tStart = this.debug ? system.timer : 0;
-    var force = this._forceFullRedraw;
     var selChanged = this._lastMenuIndexDrawn!==this.menuIndex;
-    var statusChanged = this.lastStatus!==this._lastStatusShown;
-    if(!force && !selChanged && !statusChanged) return;
-    if(force || !this._hotspotsRegistered){
+    // ---
+    if(this.promptFrame) this.promptFrame.transparent = true;
+    var f=this.menuFrame;
+    if(!this._hotspotsRegistered){
         try{ f.clear(); }catch(e){}
         console.mouse_mode = true;
-        for(var li=0; li<this.menuItems.length; li++) this._drawMenuLine(li, li===this.menuIndex, true);
+        for(var li=0; li<this.menuItems.length; li++) {
+            this._drawMenuLine(li, li===this.menuIndex, true);
+        }
         this._hotspotsRegistered = true;
     } else if(selChanged){
         // Redraw only previous and new selection lines
         this._drawMenuLine(this._lastMenuIndexDrawn, false, false);
         this._drawMenuLine(this.menuIndex, true, false);
     }
-    if(statusChanged || force){
-        this._drawStatusLine();
-    }
-    f.cycle(); if(this.rootFrame) this.rootFrame.cycle();
-    if(this.debug){
-        try {
-            var elapsed = (system.timer - tStart).toFixed(4);
-            log(LOG_DEBUG,'future-login menu redraw selChanged='+selChanged+' statusChanged='+statusChanged+' full='+(force||!this._hotspotsRegistered)+' time='+elapsed+'s');
-        }catch(_te){}
-    }
+    f.cycle();
     this._lastMenuIndexDrawn=this.menuIndex; this._lastStatusShown=this.lastStatus; this._forceFullRedraw=false;
 };
 
@@ -554,7 +639,7 @@ FutureLogin.prototype._drawMenuLine = function(i, selected, registerHotspot){
                 }
                 // stop_x is inclusive; subtract 1 to cover exactly effectiveLen columns
                 var p = {hotkey:hotkey, hungry: true, x:absX, y:absY, stop_x:absX + effectiveLen - 1};
-                log('!Adding hotspot for key='+hotkey + 'params provided such as coordinates'+ JSON.stringify(p));
+                // log('!Adding hotspot for key='+hotkey + 'params provided such as coordinates'+ JSON.stringify(p));
                 try {
                     console.add_hotspot(p.hotkey, p.hungry, p.x, p.stop_x, p.y);
                 } catch (err){
@@ -582,7 +667,7 @@ FutureLogin.prototype._drawStatusLine = function(){
 };
 
 FutureLogin.prototype._closeFrames = function(){
-    function safeClose(fr){ try{ if(fr) fr.close(); }catch(e){} }
+    function safeClose(fr){ try{ if(fr) fr.clear(); fr.close(); }catch(e){} }
     safeClose(this.promptFrame);
     safeClose(this.menuFrame);
     safeClose(this.headerFrame);
@@ -611,7 +696,6 @@ FutureLogin.prototype._forgotPassword = function(name){
     if(!name){ this._status('No input'); return; }
     if(this._emailAcctInfo(name)) return; // _emailAcctInfo sets status itself
 };
-
 
 FutureLogin.prototype._emailAcctInfo = function(identifier){
     identifier = (identifier||'').trim();
@@ -642,11 +726,23 @@ FutureLogin.prototype._emailAcctInfo = function(identifier){
     this._status(ok? 'Password emailed':'Email failed');
     return ok;
 };
+
 FutureLogin.prototype._signUp = function(){
     // Cleanup before yielding control to stock routines
-    if(bbs.newuser()) { this.cleanupAndExit('signup-success'); bbs.logon(); this.state = STATE.DONE; this.done = true; return; }
-    this._status('Signup aborted');
-    this.state = STATE.MENU;
+if(true){
+    this.state = STATE.DONE;
+    this.done = true;
+    this.cleanupAndExit(function(done){
+        if(bbs.newuser()){
+            bbs.logon()
+            exit();
+        }
+        return; 
+    }, false);
+     } else {
+        this._status('Signup aborted');
+        this.state = STATE.MENU;
+    }
 };
 
 FutureLogin.prototype._loginAsGuest = function(){
@@ -655,22 +751,41 @@ FutureLogin.prototype._loginAsGuest = function(){
     var g = system.matchuser('guest');
     if(!g){ this._status('Guest missing'); this.state = STATE.MENU; return; }
     // Try automatic guest login (no password) first
-    if(bbs.login('guest', PASSWORD_PROMPT)) { this.cleanupAndExit('guest-login'); bbs.logon(); this.state = STATE.DONE; this.done = true; return; }
-    // Fallback: treat as normal username requiring password
-    this.username = 'guest';
-    this._status('Enter guest password');
-    this.state = STATE.PASSWORD;
+    this.cleanupAndExit(function(done){
+        if(bbs.login('guest', PASSWORD_PROMPT)) {
+            bbs.logon();
+            this.state = STATE.DONE; 
+            this.done = true; 
+            exit();
+        }
+        this.username = 'guest';
+        this._status('Enter guest password');
+        this.state = STATE.PASSWORD;
+        return;
+    }); 
+
 };
 
-FutureLogin.prototype._exitProgram = function(){ this.state = STATE.DONE; this.done = true; };
+FutureLogin.prototype._exitProgram = function(){
+    this.cleanupAndExit(function (done){
+        log('CALLBACK RECEIVED AT EXIT');
+        this.state = STATE.DONE;
+        this.done = true; 
+    }, true)
+};
 
 FutureLogin.prototype._updateState = function(){
     switch(this.state){
         case STATE.SIGNUP: this._signUp(); break;
         case STATE.GUEST: this._loginAsGuest(); break;
         case STATE.EXIT: this._exitProgram(); break;
+        case STATE.USERNAME:
+            this._beginPrompt("Username"); break;
+        case STATE.FORGOT:
+            this._beginPrompt("Email or username"); break;
         default:
-            log('State '+this.state + ' is not handled within _updateState()');
+            //log('State '+this.state + ' is not handled within _updateState()');
+            break;
     }
 };
 
@@ -684,19 +799,22 @@ FutureLogin.prototype.run = function(){
         // Draw animations first so overlay (menu) sits on top when transparent
         // Cycle external timer events (animations)
         try { if(this._timer) this._timer.cycle(); else if(this.animMgr) this.animMgr.tick(); } catch(e){}
+    // Header gradient tick (low cost)
+    this._animateHeaderGradient();
     // Ensure menu frame stays on top (after animations possibly create frames)
     // Update last key time opportunistically (peek one key without consuming state machine?) handled in _updateState directly.
         if(this.state===STATE.EXIT && bbs.online && !this.done){ /* user chose exit */ bbs.hangup(); }
 
     }
-    this._closeFrames();
     // Final cleanup pass (idempotent)
-    this.cleanupAndExit('run-loop-exit');
-    this._releaseModules();
+    this.cleanupAndExit(function (done){
+        log('CALLBACK RECEIVED AT END OF RUN');
+    });
 };
 
 // Entry point
 try {
+    RandomAnsi(function startLoginModule(){
     if(!(bbs.sys_status & SS_USERON)){
         var fl = new FutureLogin();
         fl.run();
@@ -706,11 +824,11 @@ try {
         system.node_list[bbs.node_num-1].status = NODE_LOGON;
         var fl2 = new FutureLogin();
         fl2.run();
-    }
-} catch(ex){
+    }});
+   } catch(ex){
     log(LOG_ERR,'future-login exception: '+ex);
     try{ if(bbs.online) bbs.hangup(); }catch(e){}
-    try { if(typeof fl !== 'undefined' && fl && fl.cleanupAndExit) fl.cleanupAndExit('exception'); } catch(e){}
+    try { if(typeof fl !== 'undefined' && fl && fl.cleanupAndExit) fl.cleanupAndExit(function(){return}); } catch(e){}
 }
 
 })();
