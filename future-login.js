@@ -177,6 +177,8 @@ function FutureLogin(){
     this._headerGradOffset = 0;
     this._lastHeaderGradTick = 0;
     this._headerGradFps = 8.1; // target frames per second for header gradient
+    // Track last prompt drawn length to allow minimal erase without painting background
+    this._lastPromptLength = 0;
 };
 
 // --- Input Helpers ------------------------------------------------------
@@ -191,10 +193,9 @@ FutureLogin.prototype._readKeyboardInput = function(){
         if(!k) return;
         if(!this.promptMode){
             log('future-login key='+JSON.stringify(k));
-            this.msgFrame.clear();
-            this.msgFrame.trasparent = true;
-            this.promptFrame.clear();
-            this.promptFrame.transparent = true;
+            // Ensure transient frames remain transparent before any redraw
+            if(this.msgFrame){ this.msgFrame.transparent = true; }
+            if(this.promptFrame){ this.promptFrame.transparent = true; }
             this.promptFrame.cycle();
             this._applyMenuInput(k);
             this._updateState();
@@ -296,41 +297,46 @@ FutureLogin.prototype._status = function(msg){ this.lastStatus = msg||''; };
 FutureLogin.prototype._updatePrompt = function(ch, isBackspace){
     if(!this.promptFrame) return;
     var f = this.promptFrame;
+    // Reassert transparency every draw in case previous code altered it
+    f.transparent = true;
     var rawLabel = this.promptLabel || '';
     var sep = ' : ';
-    var label = rawLabel + sep; // visual label including separator
-    var full = label + this.promptBuffer;
-    if(full.length > f.width) full = full.substr(0,f.width);
-    // Full redraw each keystroke (short line, simpler, fixes spacing artifact)
+    var labelLen = rawLabel.length + sep.length;
+    var maxInputCols = Math.max(0, f.width - labelLen);
+    // Build masked/current input representation
+    var input = this.promptBuffer;
+    if(this.state === STATE.PASSWORD) input = Array(input.length+1).join('*');
+    if(input.length > maxInputCols) input = input.substr(0, maxInputCols);
     try {
-        f.gotoxy(1,1); f.attr=UI.PROMPT_LABEL_FG; f.putmsg(Array(f.width+1).join(' '));
-        f.gotoxy(1,1); f.attr=UI.PROMPT_LABEL_FG; f.putmsg(rawLabel);
-        // Separator in yellow (or HOTKEY_FG if defined)
-        f.attr=YELLOW; f.putmsg(sep);
-        var remain = f.width - (rawLabel.length + sep.length);
-        if(remain>0){
-            var input = this.promptBuffer;
-            if(this.state === STATE.PASSWORD){
-                input = Array(input.length+1).join('*');
-            } else {
-                if(input.length>remain) input=input.substr(0,remain);
-            }
-            f.attr=UI.PROMPT_INPUT_FG; f.putmsg(input);
+        // Draw label & separator (static portion)
+        f.gotoxy(1,1); f.attr = UI.PROMPT_LABEL_FG; f.putmsg(rawLabel);
+        f.attr = YELLOW; f.putmsg(sep);
+        // Draw (or update) input portion only
+        f.attr = UI.PROMPT_INPUT_FG; f.putmsg(input);
+        // If previous draw was longer than current (e.g., backspace), erase leftover chars by printing spaces using transparent attr
+        var currentLen = labelLen + input.length;
+        if(this._lastPromptLength > currentLen){
+            var diff = this._lastPromptLength - currentLen;
+            // Move to first leftover column and overwrite with spaces; since frame is transparent, background shows through
+            f.gotoxy(1 + currentLen, 1);
+            f.putmsg(Array(diff+1).join(' '));
         }
+        this._lastPromptLength = currentLen;
         f.cycle();
-        // Cursor after current input
-        var cursorCol = rawLabel.length + sep.length + this.promptBuffer.length;
+        var cursorCol = labelLen + this.promptBuffer.length;
         if(cursorCol > f.width) cursorCol = f.width;
         console.gotoxy(f.x + cursorCol, f.y);
     } catch(e){}
 };
 
 FutureLogin.prototype._beginPrompt = function(label, max, cb){
+    this.promptFrame.clear();
     this.promptMode = true;
     this.promptLabel = label || '';
     this.promptBuffer = '';
     this.promptMax = max || 40;
     this._pendingPromptResolve = cb;
+    this._lastPromptLength = 0; // reset length tracker for fresh prompt
     this._updatePrompt();
 };
 
@@ -341,6 +347,7 @@ FutureLogin.prototype._finishPrompt = function(result){
             if(userNum > 0){
              var u = new User(userNum);
                 this._user = u;
+                this.promptBuffer = '';
                 log('userExists'+JSON.stringify(u));
                 this.state = STATE.PASSWORD;
                 this.loginErrors = 0;
@@ -355,8 +362,9 @@ FutureLogin.prototype._finishPrompt = function(result){
                 this._updateState();
                 this._loginErrors++;
             }
+            this.msgFrame.top();
             break;
-         case STATE.PASSWORD:
+        case STATE.PASSWORD:
             var pass = this.promptBuffer.toUpperCase();
             if(pass === this._user.security.password){
                 var self = this;
@@ -376,7 +384,8 @@ FutureLogin.prototype._finishPrompt = function(result){
                 this.msgFrame.putmsg("Password Incorrect!", LIGHTRED);
                 this._loginErrors++;
                 if(this._loginErrors > 3){
-                    this.msgFrame.putmsg("Too many failed login attempts.", RED);
+                    this.msgFrame.clear();
+                    this.msgFrame.putmsg("Too many failed login attempts.", LIGHTRED);
                     this.promptFrame.clear();
                     this.msgFrame.cycle();
                     this.state = STATE.MENU;
@@ -418,14 +427,12 @@ FutureLogin.prototype._finishPrompt = function(result){
                 this.state = STATE.MENU;
                this._updateState();
             }
-
             break;
         default:
             log(this.state + ' prompt finished with result='+JSON.stringify(this.promptBuffer));
     }
-    // this._updateState();
+    this._bringFgFramesToTop();
 };
-
 
 FutureLogin.prototype._initFrames = function(){
     try {
@@ -464,8 +471,9 @@ FutureLogin.prototype._initFrames = function(){
     this.promptFrame = new Frame(2,menuY+mh + 1,mw,1,UI.MENU_FG,this.canvasFrame);
         try { this.promptFrame.transparent = true; } catch(_pf) {}
         this.promptFrame.open();
-        this.msgFrame = new Frame(2,this.promptFrame.y - 1,mw,1,UI.MENU_FG,this.canvasFrame);
-        this.msgFrame.open();
+    this.msgFrame = new Frame(2,this.promptFrame.y - 1,mw,1,UI.MENU_FG,this.canvasFrame);
+    this.msgFrame.transparent = true; // ensure status/messages overlay animations
+    this.msgFrame.open();
     } catch(e){
         try{ log(LOG_WARNING,'future-login frames disabled: '+e); }catch(ee){}
         this.rootFrame = this.canvasFrame = this.menuFrame = this.promptFrame = this.headerFrame = this.headerSepFrame = null;
@@ -559,6 +567,7 @@ FutureLogin.prototype._initAnimations = function(){
                     if(manager.interval > 0){
                         this._animSwitchEvent = this._timer.addEvent(manager.interval*1000, true, function(){
                             if(self.animMgr) self.animMgr.start();
+                            this._bringFgFramesToTop();
                         }, [], this);
                     }
                     this._animateHeaderEvent = this._timer.addEvent(1000 / this._headerGradFps, true, function(){
@@ -666,6 +675,14 @@ FutureLogin.prototype._drawStatusLine = function(){
     }
 };
 
+FutureLogin.prototype._bringFgFramesToTop = function(){
+    log('Bring frames to Top');
+    if(this.msgFrame) this.msgFrame.top();
+    if(this.promptFrame) this.promptFrame.top();
+    if(this.menuFrame) this.menuFrame.top();
+    if(this.headerSepFrame) this.headerSepFrame.top();
+    if(this.headerFrame) this.headerFrame.top();
+}
 FutureLogin.prototype._closeFrames = function(){
     function safeClose(fr){ try{ if(fr) fr.clear(); fr.close(); }catch(e){} }
     safeClose(this.promptFrame);
