@@ -173,16 +173,26 @@ function AnimationManager(frame, opts){
 AnimationManager.prototype.add = function(name, ctor){ this.animations[name]=ctor; this.order.push(name); };
 AnimationManager.prototype._pickNext = function(){
 	if(!this.order.length) return null;
-	if(this.opts.sequence && this.opts.sequence.length){
-		// maintain pointer
+	// If explicit sequence provided and not in random mode
+	if(!this.opts.random && this.opts.sequence && this.opts.sequence.length){
 		if(this._seqIndex===undefined) this._seqIndex=0;
 		var name = this.opts.sequence[this._seqIndex % this.opts.sequence.length];
 		this._seqIndex++;
 		return name;
 	}
+	// Random mode: pick any registered animation except the previous (avoid immediate repeat)
+	if(this.opts.random){
+		if(this.order.length===1) return this.order[0];
+		var pick=null; var tries=0;
+		do {
+			pick = this.order[rand(0,this.order.length-1)];
+			tries++;
+		} while(pick===this.prevName && tries < 10);
+		return pick;
+	}
+	// Default non-random mode (no sequence): weighted random avoiding immediate repeat
 	if(this.order.length===1) return this.order[0];
-	var name;
-	var attempts=0;
+	var name; var attempts=0;
 	do {
 		name = this.order[rand(0,this.order.length-1)];
 		attempts++;
