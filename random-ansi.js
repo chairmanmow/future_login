@@ -1,9 +1,7 @@
-log("LOAD RANDOM ANSI");
 load("sbbsdefs.js");
 load("/sbbs/mods/future_shell/lib/util/draw_ansi_bin.js");
 // Attempt to load ansiterm for global ICE enable (harmless if unavailable)
 function RandomAnsi(cb) {
-    log("GENERATE RANDOM ANSI");
     var Ansi = null; try { Ansi = load({}, 'ansiterm_lib.js'); } catch (e) { }
 
     var DEBUG = false;

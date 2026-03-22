@@ -44,7 +44,12 @@ console.autoterm |= USER_MOUSE;
         PROMPT_LABEL_FG: LIGHTCYAN,
         PROMPT_INPUT_FG: LIGHTMAGENTA,
         STATUS_FG: WHITE,
-        HEADER_FG: MAGENTA
+        HEADER_FG: MAGENTA,
+        FORM_BG: BG_BLACK | LIGHTGRAY,
+        FORM_BORDER: BG_BLACK | LIGHTRED,
+        MENU_LINE: BG_BLACK | LIGHTGRAY,
+        MENU_HOTKEY: BG_BLACK | YELLOW,
+        MENU_SELECTED_HOTKEY: BG_MAGENTA | YELLOW
     };
     // Header gradient palette (cyclic). Use simple bright colors; can be overridden later.
     var HEADER_GRADIENT = [LIGHTMAGENTA, LIGHTRED, YELLOW, LIGHTGREEN, LIGHTCYAN, LIGHTBLUE, LIGHTCYAN, LIGHTGREEN, YELLOW, LIGHTRED];
@@ -122,14 +127,95 @@ console.autoterm |= USER_MOUSE;
     // Unified password prompt (mirrors stock login formatting)
     var PASSWORD_PROMPT = '\x01n\x01c\x01hPassword: \x01w';
 
+    function getAbsoluteFramePosition(frame) {
+        return { x: frame.x, y: frame.y };
+    }
+
+    function addMenuItem(items, label, state, hotkey, extraHotkeys) {
+        var item = {
+            label: label,
+            state: state,
+            hotkey: hotkey,
+            hotkeys: [String(items.length + 1)]
+        };
+        var addHotkey = function (value) {
+            if (!value) return;
+            if (item.hotkeys.indexOf(value) < 0) item.hotkeys.push(value);
+        };
+        var i;
+
+        addHotkey(String(hotkey || '').toLowerCase());
+        addHotkey(String(hotkey || '').toUpperCase());
+
+        extraHotkeys = extraHotkeys || [];
+        for (i = 0; i < extraHotkeys.length; i++) addHotkey(extraHotkeys[i]);
+
+        items.push(item);
+    }
+
+    function buildMenuItems() {
+        var items = [];
+
+        addMenuItem(items, 'Login', STATE.USERNAME, 'L');
+        addMenuItem(items, 'New User', STATE.SIGNUP, 'N');
+        addMenuItem(items, 'Forgot Password', STATE.FORGOT, 'F');
+        if (opts.allow_guest) addMenuItem(items, 'Guest Login', STATE.GUEST, 'G');
+        addMenuItem(items, 'Exit', STATE.EXIT, 'X', ['q', 'Q', 'x', 'X', 'e', 'E']);
+
+        return items;
+    }
+
+    function normalizeAnimationName(name) {
+        return String(name || '').toLowerCase().replace(/[\s_-]+/g, '');
+    }
+
+    function parseAnimationNameList(value) {
+        if (Array.isArray(value)) return value.filter(Boolean);
+        if (typeof value !== 'string') return [];
+        return value.split(/[ ,;]+/).filter(Boolean);
+    }
+
+    function buildAnimationDisableMap(value) {
+        var out = {};
+        var list = parseAnimationNameList(value);
+        var i;
+        var key;
+
+        for (i = 0; i < list.length; i++) {
+            key = normalizeAnimationName(list[i]);
+            if (key) out[key] = true;
+        }
+        return out;
+    }
+
+    function isAnimationDisabled(disabledMap, name, aliases) {
+        var i;
+        if (!disabledMap) return false;
+        if (disabledMap[normalizeAnimationName(name)]) return true;
+        aliases = aliases || [];
+        for (i = 0; i < aliases.length; i++) {
+            if (disabledMap[normalizeAnimationName(aliases[i])]) return true;
+        }
+        return false;
+    }
+
+    function registerAnimation(manager, name, ctor, aliases, disabledMap) {
+        var i;
+        var alias;
+
+        if (!manager || !name || typeof ctor !== 'function') return;
+        if (isAnimationDisabled(disabledMap, name, aliases)) return;
+        manager.add(name, ctor);
+        aliases = aliases || [];
+        for (i = 0; i < aliases.length; i++) {
+            alias = aliases[i];
+            if (!alias || alias === name) continue;
+            manager.animations[alias] = ctor;
+        }
+    }
+
     function FutureLogin() {
-        this.menuItems = [
-            { label: 'Login', state: STATE.USERNAME, hotkey: 'L', hotkeys: ['1', 'l', 'L'] },
-            { label: 'New User', state: STATE.SIGNUP, hotkey: 'N', hotkeys: ['2', 'n', 'N'] },
-            { label: 'Forgot Password', state: STATE.FORGOT, hotkey: 'F', hotkeys: ['3', 'f', 'F'] },
-            { label: 'Guest Login', state: STATE.GUEST, hotkey: 'G', hotkeys: ['4', 'g', 'G'] },
-            { label: 'Exit', state: STATE.EXIT, hotkey: 'X', hotkeys: ['5', 'q', 'Q', 'x', 'X', 'e', 'E'] }
-        ];
+        this.menuItems = buildMenuItems();
         this.state = STATE.MENU;
         this.username = '';
         this.attempts = 0;
@@ -139,6 +225,7 @@ console.autoterm |= USER_MOUSE;
         // Frame references
         this.rootFrame = null;      // full-screen manager
         this.canvasFrame = null;    // optional full overlay (future animations)
+        this.formHostFrame = null;  // opaque bordered host for all interactive UI
         this.menuFrame = null;      // menu / output
         this.promptFrame = null;    // prompt & user input echo
         this.headerFrame = null;    // header/title frame
@@ -190,9 +277,6 @@ console.autoterm |= USER_MOUSE;
             var k = console.inkey(K_NOECHO | K_NOSPIN, faster);
             if (!k) return;
             if (!this.promptMode) {
-                // Ensure transient frames remain transparent before any redraw
-                if (this.msgFrame) { this.msgFrame.transparent = true; }
-                if (this.promptFrame) { this.promptFrame.transparent = true; }
                 this.promptFrame.cycle();
                 this._applyMenuInput(k);
                 this._updateState();
@@ -274,7 +358,7 @@ console.autoterm |= USER_MOUSE;
         try { this._closeFrames(); } catch (e) { }
         // Null out heavy references to encourage GC in JS runtime
         try { this.animMgr = null; } catch (e) { }
-        try { this.rootFrame = this.canvasFrame = this.menuFrame = this.promptFrame = null; } catch (e) { }
+        try { this.rootFrame = this.canvasFrame = this.formHostFrame = this.menuFrame = this.promptFrame = this.msgFrame = null; } catch (e) { }
         try { this._timer = null; } catch (e) { }
         console.clear(WHITE | BG_BLACK, true);
         if (showAnsi) {
@@ -286,14 +370,64 @@ console.autoterm |= USER_MOUSE;
         }
     };
 
-    FutureLogin.prototype._status = function (msg) { this.lastStatus = msg || ''; };
+    FutureLogin.prototype._status = function (msg) {
+        this.lastStatus = msg || '';
+        this._drawStatusLine();
+    };
+    FutureLogin.prototype._showMessage = function (msg, attr) {
+        if (!this.msgFrame) return;
+        try {
+            this.msgFrame.clear();
+            this.msgFrame.gotoxy(1, 1);
+            this.msgFrame.attr = attr || UI.STATUS_FG;
+            this.msgFrame.putmsg(String(msg || '').substr(0, this.msgFrame.width));
+            this.msgFrame.cycle();
+        } catch (e) { }
+    };
+
+    FutureLogin.prototype._drawFormHostBorder = function () {
+        if (!this.formHostFrame) return;
+        var f = this.formHostFrame;
+        var x;
+        var y;
+        var tl = ascii(201);
+        var tr = ascii(187);
+        var bl = ascii(200);
+        var br = ascii(188);
+        var hz = ascii(205);
+        var vt = ascii(186);
+
+        try {
+            f.attr = UI.FORM_BG;
+            f.clear();
+            f.attr = UI.FORM_BORDER;
+
+            for (x = 2; x < f.width; x++) {
+                f.gotoxy(x, 1);
+                f.putmsg(hz);
+                f.gotoxy(x, f.height);
+                f.putmsg(hz);
+            }
+            for (y = 2; y < f.height; y++) {
+                f.gotoxy(1, y);
+                f.putmsg(vt);
+                f.gotoxy(f.width, y);
+                f.putmsg(vt);
+            }
+
+            f.gotoxy(1, 1); f.putmsg(tl);
+            f.gotoxy(f.width, 1); f.putmsg(tr);
+            f.gotoxy(1, f.height); f.putmsg(bl);
+            f.gotoxy(f.width, f.height); f.putmsg(br);
+            f.cycle();
+        } catch (e) { }
+    };
+
     // _updatePrompt(charOrNull, isBackspace)
     // Incremental draw: only re-render changed tail instead of clearing entire frame.
     FutureLogin.prototype._updatePrompt = function (ch, isBackspace) {
         if (!this.promptFrame) return;
         var f = this.promptFrame;
-        // Reassert transparency every draw in case previous code altered it
-        f.transparent = true;
         var rawLabel = this.promptLabel || '';
         var sep = ' : ';
         var labelLen = rawLabel.length + sep.length;
@@ -318,9 +452,10 @@ console.autoterm |= USER_MOUSE;
             }
             this._lastPromptLength = currentLen;
             f.cycle();
+            var abs = getAbsoluteFramePosition(f);
             var cursorCol = labelLen + this.promptBuffer.length;
             if (cursorCol > f.width) cursorCol = f.width;
-            console.gotoxy(f.x + cursorCol, f.y);
+            console.gotoxy(abs.x + cursorCol, abs.y);
         } catch (e) { }
     };
 
@@ -346,11 +481,10 @@ console.autoterm |= USER_MOUSE;
                     this.state = STATE.PASSWORD;
                     this.loginErrors = 0;
                     this._beginPrompt("Password:");
-                    this.msgFrame.putmsg(this._user.alias + " located.", LIGHTGREEN);
+                    this._showMessage(this._user.alias + " located.", LIGHTGREEN);
                 } else {
-                    this.msgFrame.putmsg(this.promptBuffer + " not found.", LIGHTRED);
+                    this._showMessage(this.promptBuffer + " not found.", LIGHTRED);
                     this.promptFrame.clear();
-                    this.msgFrame.cycle();
                     this.state = STATE.MENU;
                     this.promptMode = false;
                     this._updateState();
@@ -362,7 +496,7 @@ console.autoterm |= USER_MOUSE;
                 var pass = this.promptBuffer.toUpperCase();
                 if (pass === this._user.security.password) {
                     var self = this;
-                    this.msgFrame.putmsg("SUCCESS", LIGHTGREEN);
+                    this._showMessage("SUCCESS", LIGHTGREEN);
                     bbs.login(self._user.name, pass, pass);
                     this.cleanupAndExit(function (done) {
                         self.state = STATE.DONE;
@@ -373,14 +507,11 @@ console.autoterm |= USER_MOUSE;
                     }, false);
                 } else {
                     this.promptBuffer = '';
-                    this.msgFrame.clear();
-                    this.msgFrame.putmsg("Password Incorrect!", LIGHTRED);
+                    this._showMessage("Password Incorrect!", LIGHTRED);
                     this._loginErrors++;
                     if (this._loginErrors > 3) {
-                        this.msgFrame.clear();
-                        this.msgFrame.putmsg("Too many failed login attempts.", LIGHTRED);
+                        this._showMessage("Too many failed login attempts.", LIGHTRED);
                         this.promptFrame.clear();
-                        this.msgFrame.cycle();
                         this.state = STATE.MENU;
                         this.promptMode = false;
                         this._updateState();
@@ -401,7 +532,7 @@ console.autoterm |= USER_MOUSE;
                     // we've already checked their email once and it matches
                     this._emailAcctInfo(email);
                     this.state = STATE.MENU;
-                    this.msgFrame.putmsg("Sent email to " + email, CYAN);
+                    this._showMessage("Sent email to " + email, CYAN);
                     this.promptLabel = '';
                     this.promptBuffer = '';
                     this._email = null;
@@ -411,7 +542,7 @@ console.autoterm |= USER_MOUSE;
                 }
                 if (this._email && email.toLowerCase() !== this._email.toLowerCase()) {
                     this._loginErrors++;
-                    this.msgFrame.putmsg("Email does not match " + this._email, RED);
+                    this._showMessage("Email does not match " + this._email, RED);
                     this.promptLabel = '';
                     this.promptBuffer = '';
                     this.promptMode = false;
@@ -430,10 +561,21 @@ console.autoterm |= USER_MOUSE;
 
     FutureLogin.prototype._initFrames = function () {
         try {
-            var maxW = 80, maxH = 25;
+            var maxW = console.screen_columns, maxH = console.screen_rows;
             var termW = console.screen_columns, termH = console.screen_rows;
             var rw = Math.min(termW, maxW);
             var rh = Math.min(termH, maxH);
+            var hostX = 2;
+            var hostY = 3;
+            var hostMarginRight = 1;
+            var desiredContentW;
+            var hostW;
+            var contentW;
+            var hostH;
+            var contentX = hostX + 2;
+            var headerY = hostY + 1;
+            var menuY = hostY + 3;
+            var mh = this.menuItems.length;
             try {
                 this.rootFrame = new Frame(1, 1, rw, rh, BG_BLACK | LIGHTGRAY);
                 this.rootFrame.open();
@@ -444,33 +586,32 @@ console.autoterm |= USER_MOUSE;
             }
             this.canvasFrame = new Frame(1, 1, this.rootFrame.width, this.rootFrame.height, BG_BLACK | LIGHTGRAY, this.rootFrame);
             this.canvasFrame.open();
-            var mw = opts.menu_width && opts.menu_width > 10 ? Math.min(this.rootFrame.width - 4, opts.menu_width) : Math.min(this.rootFrame.width - 4, 70);
-            this.headerFrame = new Frame(2, 2, mw, 1, UI.HEADER_FG, this.canvasFrame);
-            if (opts.transparent_menu) try { this.headerFrame.transparent = true; } catch (_h) { }
+
+            desiredContentW = opts.menu_width && opts.menu_width > 10 ? opts.menu_width : 66;
+            hostW = Math.min(this.rootFrame.width - hostX - hostMarginRight + 1, desiredContentW + 4);
+            contentW = Math.max(1, hostW - 4);
+            hostW = contentW + 4;
+            hostH = mh + 6;
+
+            this.formHostFrame = new Frame(hostX, hostY, hostW, hostH, UI.FORM_BG, this.canvasFrame);
+            this.formHostFrame.open();
+            this._drawFormHostBorder();
+
+            this.headerFrame = new Frame(contentX, headerY, contentW, 1, UI.FORM_BG, this.formHostFrame);
             this.headerFrame.open();
-            // Only create separator/spacer when NOT transparent
-            if (!opts.transparent_menu) {
-                this.headerSepFrame = new Frame(2, 3, mw, 1, UI.HEADER_FG, this.canvasFrame);
-                this.headerSepFrame.open();
-            } else {
-                this.headerSepFrame = null; // no spacer -> menu hugs header
-            }
-            var mh = 5; // menu height
-            var menuY = 4; // collapse blank row when transparent
-            var menuAttr = opts.transparent_menu ? UI.MENU_FG : (BG_BLUE | UI.MENU_FG);
-            this.menuFrame = new Frame(2, menuY, mw, mh, menuAttr, this.canvasFrame);
-            if (opts.transparent_menu) try { this.menuFrame.transparent = true; } catch (tf) { }
+            this.headerSepFrame = null;
+
+            this.menuFrame = new Frame(contentX, menuY, contentW, mh, UI.MENU_LINE, this.formHostFrame);
             this.menuFrame.open();
-            // Prompt line directly below menu. Always transparent so animation shows behind input.
-            this.promptFrame = new Frame(2, menuY + mh + 1, mw, 1, UI.MENU_FG, this.canvasFrame);
-            try { this.promptFrame.transparent = true; } catch (_pf) { }
-            this.promptFrame.open();
-            this.msgFrame = new Frame(2, this.promptFrame.y - 1, mw, 1, UI.MENU_FG, this.canvasFrame);
-            this.msgFrame.transparent = true; // ensure status/messages overlay animations
+
+            this.msgFrame = new Frame(contentX, menuY + mh, contentW, 1, UI.FORM_BG, this.formHostFrame);
             this.msgFrame.open();
+
+            this.promptFrame = new Frame(contentX, menuY + mh + 1, contentW, 1, UI.FORM_BG, this.formHostFrame);
+            this.promptFrame.open();
         } catch (e) {
             try { log(LOG_WARNING, 'future-login frames disabled: ' + e); } catch (ee) { }
-            this.rootFrame = this.canvasFrame = this.menuFrame = this.promptFrame = this.headerFrame = this.headerSepFrame = null;
+            this.rootFrame = this.canvasFrame = this.formHostFrame = this.menuFrame = this.promptFrame = this.msgFrame = this.headerFrame = this.headerSepFrame = null;
         }
         this._renderMenu();
     };
@@ -480,7 +621,7 @@ console.autoterm |= USER_MOUSE;
         try { this.headerFrame.clear(); } catch (e) { }
         var t = this._headerText || 'Future Login Menu';
         if (t.length > this.headerFrame.width) t = t.substr(0, this.headerFrame.width);
-        this.headerFrame.gotoxy(1, 1); this.headerFrame.attr = UI.HEADER_FG; this.headerFrame.putmsg('\x01n\x01h' + t); this.headerFrame.cycle();
+        this.headerFrame.gotoxy(1, 1); this.headerFrame.attr = BG_BLACK | UI.HEADER_FG; this.headerFrame.putmsg('\x01n\x01h' + t); this.headerFrame.cycle();
         if (this.headerSepFrame) {
             try { this.headerSepFrame.clear(); } catch (e) { }
             // draw a subtle separator line (can be blank if animations desired behind)
@@ -509,7 +650,7 @@ console.autoterm |= USER_MOUSE;
             this.headerFrame.gotoxy(1, 1);
             for (var i = 0; i < text.length; i++) {
                 var color = HEADER_GRADIENT[(off + i) % plen];
-                this.headerFrame.attr = color;
+                this.headerFrame.attr = BG_BLACK | color;
                 this.headerFrame.putmsg(text.charAt(i));
             }
             this.headerFrame.cycle();
@@ -521,28 +662,53 @@ console.autoterm |= USER_MOUSE;
         if (opts.disable_animations || (opts.animations && opts.animations.disabled === true)) { this.animMgr = null; return; }
         try {
             var cfg = opts.animations || {};
+            var managerOpts = {};
+            var optName;
+            var disabledMap = buildAnimationDisableMap(cfg.disable);
+            var startName = cfg.start;
             // Normalize sequence (comma/space separated string -> array)
-            var seq = cfg.sequence || [];
-            if (typeof seq === 'string') seq = seq.split(/[ ,;]+/).filter(Boolean);
-            var manager = new CanvasAnimations.AnimationManager(this.canvasFrame, {
-                switch_interval: cfg.switch_interval || 45,
-                sequence: seq,
-                clear_on_switch: cfg.clear_on_switch,
-                debug: cfg.debug,
-                fps: cfg.fps || (cfg.min_ms_per_tick ? Math.max(1, Math.floor(1000 / cfg.min_ms_per_tick)) : undefined),
-                random: cfg.random === true || cfg.random === 1 || /^(true|yes|on)$/i.test(String(cfg.random || ''))
-            });
-            manager.add('tvstatic', CanvasAnimations.TvStatic);
-            manager.add('matrix', CanvasAnimations.MatrixRain);
-            manager.add('life', CanvasAnimations.Life);
-            if (AvatarsMod && AvatarsMod.AvatarsFloat) manager.add('avatars', AvatarsMod.AvatarsFloat);
+            var seq = parseAnimationNameList(cfg.sequence || []);
+            if (disabledMap && seq.length) {
+                seq = seq.filter(function (name) {
+                    return !disabledMap[normalizeAnimationName(name)];
+                });
+            }
+            if (startName && disabledMap[normalizeAnimationName(startName)]) startName = null;
+            for (optName in cfg) {
+                if (Object.prototype.hasOwnProperty.call(cfg, optName)) managerOpts[optName] = cfg[optName];
+            }
+            managerOpts.sequence = seq;
+            managerOpts.switch_interval = cfg.switch_interval || 45;
+            managerOpts.clear_on_switch = cfg.clear_on_switch;
+            managerOpts.debug = cfg.debug;
+            managerOpts.fps = cfg.fps || (cfg.min_ms_per_tick ? Math.max(1, Math.floor(1000 / cfg.min_ms_per_tick)) : undefined);
+            managerOpts.random = cfg.random === true || cfg.random === 1 || /^(true|yes|on)$/i.test(String(cfg.random || ''));
+
+            var manager = new CanvasAnimations.AnimationManager(this.canvasFrame, managerOpts);
+            registerAnimation(manager, 'tvstatic', CanvasAnimations.TvStatic, ['tv_static'], disabledMap);
+            registerAnimation(manager, 'matrix', CanvasAnimations.MatrixRain, ['matrix_rain'], disabledMap);
+            registerAnimation(manager, 'life', CanvasAnimations.Life, null, disabledMap);
+            registerAnimation(manager, 'starfield', CanvasAnimations.Starfield, null, disabledMap);
+            registerAnimation(manager, 'fireflies', CanvasAnimations.Fireflies, null, disabledMap);
+            registerAnimation(manager, 'sine_wave', CanvasAnimations.SineWave, ['sinewave'], disabledMap);
+            registerAnimation(manager, 'comet_trails', CanvasAnimations.CometTrails, ['comettrails'], disabledMap);
+            registerAnimation(manager, 'plasma', CanvasAnimations.Plasma, null, disabledMap);
+            registerAnimation(manager, 'fireworks', CanvasAnimations.Fireworks, null, disabledMap);
+            registerAnimation(manager, 'aurora', CanvasAnimations.Aurora, null, disabledMap);
+            registerAnimation(manager, 'fire_smoke', CanvasAnimations.FireSmoke, ['firesmoke'], disabledMap);
+            registerAnimation(manager, 'ocean_ripple', CanvasAnimations.OceanRipple, ['oceanripple'], disabledMap);
+            registerAnimation(manager, 'lissajous', CanvasAnimations.LissajousTrails, ['lissajous_trails'], disabledMap);
+            registerAnimation(manager, 'lightning', CanvasAnimations.LightningStorm, ['lightning_storm'], disabledMap);
+            registerAnimation(manager, 'tunnel', CanvasAnimations.RecursiveTunnel, ['recursive_tunnel'], disabledMap);
+            registerAnimation(manager, 'figlet_message', CanvasAnimations.FigletMessage, ['figlet'], disabledMap);
+            if (AvatarsMod && AvatarsMod.AvatarsFloat) registerAnimation(manager, 'avatars', AvatarsMod.AvatarsFloat, ['avatars_float'], disabledMap);
             if (manager.opts.random) {
                 // Immediately start a random animation
                 manager.start();
-            } else if (cfg.start) {
-                manager.start(cfg.start);
+            } else if (startName) {
+                manager.start(startName);
                 if (seq && seq.length) {
-                    var idx = seq.indexOf(cfg.start);
+                    var idx = seq.indexOf(startName);
                     if (idx >= 0) manager._seqIndex = idx + 1;
                 }
             } else if (seq && seq.length) {
@@ -576,9 +742,8 @@ console.autoterm |= USER_MOUSE;
 
     FutureLogin.prototype._renderMenu = function () {
         var selChanged = this._lastMenuIndexDrawn !== this.menuIndex;
-        // ---
-        if (this.promptFrame) this.promptFrame.transparent = true;
         var f = this.menuFrame;
+        if (!f) return;
         if (!this._hotspotsRegistered) {
             try { f.clear(); } catch (e) { }
             console.mouse_mode = true;
@@ -595,55 +760,62 @@ console.autoterm |= USER_MOUSE;
         this._lastMenuIndexDrawn = this.menuIndex; this._lastStatusShown = this.lastStatus; this._forceFullRedraw = false;
     };
 
-    FutureLogin.prototype._lineTextForIndex = function (i) {
+    FutureLogin.prototype._menuPartsForIndex = function (i) {
         var it = this.menuItems[i];
         var label = it.label;
         var hk = it.hotkey;
-        if (hk) {
-            var idx = label.toLowerCase().indexOf(hk.toLowerCase());
-            if (idx >= 0) {
-                // Insert attribute codes around hotkey (simplistic)
-                label = label.substring(0, idx) + '\x01n\x01h' + label.charAt(idx) + '\x01n' + label.substring(idx + 1);
-            }
-        }
-        var line = ' ' + (i + 1) + ') ' + label + ' ';
-        if (line.length > this.menuFrame.width) line = line.substr(0, this.menuFrame.width);
-        return line;
+        var idx = hk ? label.toLowerCase().indexOf(hk.toLowerCase()) : -1;
+        return {
+            number: String(i + 1) + ') ',
+            prefix: idx >= 0 ? label.substring(0, idx) : label,
+            hotkey: idx >= 0 ? label.charAt(idx) : '',
+            suffix: idx >= 0 ? label.substring(idx + 1) : ''
+        };
+    };
+
+    FutureLogin.prototype._drawTextClipped = function (frame, row, startCol, text, attr) {
+        var remaining;
+        if (!text || startCol > frame.width) return startCol;
+        remaining = frame.width - startCol + 1;
+        if (remaining < 1) return startCol;
+        if (text.length > remaining) text = text.substr(0, remaining);
+        frame.gotoxy(startCol, row);
+        frame.attr = attr;
+        frame.putmsg(text);
+        return startCol + text.length;
+    };
+
+    FutureLogin.prototype._lineTextForIndex = function (i) {
+        var parts = this._menuPartsForIndex(i);
+        return parts.number + parts.prefix + parts.hotkey + parts.suffix;
     };
 
     FutureLogin.prototype._drawMenuLine = function (i, selected, registerHotspot) {
         if (!this.menuFrame || i < 0 || i >= this.menuItems.length) return;
         var f = this.menuFrame;
-        var line = this._lineTextForIndex(i);
-        var padded = line;
-        if (!opts.transparent_menu && padded.length < f.width) padded += Array(f.width - padded.length + 1).join(' ');
-        // Draw using frame-relative coordinates (1-based inside frame)
-        f.gotoxy(1, 1 + i);
-        f.attr = opts.transparent_menu ? UI.MENU_FG : UI.MENU_DIM;
-        f.putmsg(padded);
-        if (selected) {
-            f.gotoxy(1, 1 + i);
-            f.attr = UI.LIGHTBAR_BG;
-            var hl = line + (line.length < f.width && !opts.transparent_menu ? Array(f.width - line.length + 1).join(' ') : '');
-            f.putmsg(hl);
+        var row = 1 + i;
+        var parts = this._menuPartsForIndex(i);
+        var fillAttr = selected ? UI.LIGHTBAR_BG : UI.MENU_LINE;
+        var textAttr = selected ? UI.LIGHTBAR_BG : UI.MENU_LINE;
+        var hotkeyAttr = selected ? UI.MENU_SELECTED_HOTKEY : UI.MENU_HOTKEY;
+        var col = 1;
+        var abs;
+
+        f.gotoxy(1, row);
+        f.attr = fillAttr;
+        f.putmsg(Array(f.width + 1).join(' '));
+
+        col = this._drawTextClipped(f, row, col, parts.number, hotkeyAttr);
+        col = this._drawTextClipped(f, row, col, parts.prefix, textAttr);
+        if (parts.hotkey) {
+            col = this._drawTextClipped(f, row, col, parts.hotkey, hotkeyAttr);
         }
+        this._drawTextClipped(f, row, col, parts.suffix, textAttr);
         if (registerHotspot) {
-            // First attempt: simplest signature used widely in stock scripts (just the key)
             if (typeof console.add_hotspot === 'function') {
                 var hotkey = this.menuItems[i].hotkey;
-                // Absolute coordinates for hotspot (console.add_hotspot expects absolute screen positions for coordinate form)
-                var absX = f.x; // frame's absolute left
-                var absY = f.y + i; // row of this menu item
-                var effectiveLen;
-                if (opts.transparent_menu) {
-                    // Only visible characters in the (possibly truncated) line
-                    effectiveLen = line.length;
-                } else {
-                    // Light-bar highlight fills entire frame width in opaque mode
-                    effectiveLen = f.width;
-                }
-                // stop_x is inclusive; subtract 1 to cover exactly effectiveLen columns
-                var p = { hotkey: hotkey, hungry: true, x: absX, y: absY - 1, stop_x: absX + effectiveLen - 1 };
+                abs = getAbsoluteFramePosition(f);
+                var p = { hotkey: hotkey, hungry: true, x: abs.x, y: abs.y + i - 1, stop_x: abs.x + f.width - 1 };
                 try {
                     console.add_hotspot(p.hotkey, p.hungry, p.x, p.stop_x, p.y);
                 } catch (err) {
@@ -654,23 +826,12 @@ console.autoterm |= USER_MOUSE;
     };
 
     FutureLogin.prototype._drawStatusLine = function () {
-        if (!this.menuFrame) return;
-        var f = this.menuFrame;
-        // Clear existing status area
-        var y = 1 + this.menuItems.length;
-        f.gotoxy(1, y);
-        var blank = Array(f.width + 1).join(' ');
-        f.attr = opts.transparent_menu ? WHITE : LIGHTGRAY;
-        f.putmsg(blank);
-        if (this.lastStatus) {
-            var status = '[' + this.lastStatus + ']'; if (status.length > f.width) status = status.substr(0, f.width);
-            f.gotoxy(1, y);
-            var pad = status; if (pad.length < f.width) pad += Array(f.width - pad.length + 1).join(' ');
-            f.putmsg(pad);
-        }
+        if (!this.msgFrame) return;
+        this._showMessage(this.lastStatus ? '[' + this.lastStatus + ']' : '', UI.STATUS_FG);
     };
 
     FutureLogin.prototype._bringFgFramesToTop = function () {
+        if (this.formHostFrame) this.formHostFrame.top();
         if (this.msgFrame) this.msgFrame.top();
         if (this.promptFrame) this.promptFrame.top();
         if (this.menuFrame) this.menuFrame.top();
@@ -680,12 +841,14 @@ console.autoterm |= USER_MOUSE;
     FutureLogin.prototype._closeFrames = function () {
         function safeClose(fr) { try { if (fr) fr.clear(); fr.close(); } catch (e) { } }
         safeClose(this.promptFrame);
+        safeClose(this.msgFrame);
         safeClose(this.menuFrame);
         safeClose(this.headerFrame);
         safeClose(this.headerSepFrame);
+        safeClose(this.formHostFrame);
         safeClose(this.canvasFrame);
         safeClose(this.rootFrame);
-        this.promptFrame = this.menuFrame = this.headerFrame = this.headerSepFrame = this.canvasFrame = this.rootFrame = null;
+        this.promptFrame = this.msgFrame = this.menuFrame = this.headerFrame = this.headerSepFrame = this.formHostFrame = this.canvasFrame = this.rootFrame = null;
     };
 
     FutureLogin.prototype._userExists = function (name) {
@@ -804,7 +967,7 @@ console.autoterm |= USER_MOUSE;
         // Ensure node shows logon activity
         try { system.node_list[bbs.node_num - 1].action = 'Future Login'; } catch (e) { }
         this._updateState();
-        try { if (!this._headerDrawn) { this._renderHeader(); this._headerDrawn = true; } if (this.headerFrame) this.headerFrame.top(); if (this.headerSepFrame) this.headerSepFrame.top(); if (this.menuFrame) this.menuFrame.top(); if (this.promptFrame) this.promptFrame.top(); } catch (e) { }
+        try { if (!this._headerDrawn) { this._renderHeader(); this._headerDrawn = true; } if (this.formHostFrame) this.formHostFrame.top(); if (this.headerFrame) this.headerFrame.top(); if (this.headerSepFrame) this.headerSepFrame.top(); if (this.menuFrame) this.menuFrame.top(); if (this.promptFrame) this.promptFrame.top(); } catch (e) { }
         while (!this.done) {
             this._readKeyboardInput();
             // Draw animations first so overlay (menu) sits on top when transparent
@@ -842,5 +1005,3 @@ console.autoterm |= USER_MOUSE;
     }
 
 })();
-
-
