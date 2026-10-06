@@ -10,6 +10,14 @@ load('frame.js');
 
 console.clear(WHITE | BG_BLACK, false);
 var CanvasAnimations = load('/sbbs/xtrn/future-login/canvas-animations.js');
+var Scene3dMod = null;
+try {
+    Scene3dMod = load('/sbbs/mods/load/scene3d.js');
+} catch (e) { try { log(LOG_ERR, 'future-login scene3d load failed: ' + e); } catch (_) { } }
+// 3dBBS detection, before any art is drawn: the pre-filter answers instantly
+// on every ordinary terminal, and only the 3DS client is even asked.
+var Scene3dVersion = null;
+try { if (Scene3dMod) Scene3dVersion = Scene3dMod.probe(500); } catch (e) { }
 var AvatarsMod = null;
 try {
     AvatarsMod = load('/sbbs/xtrn/future-login/avatars-float.js');
@@ -82,9 +90,12 @@ console.autoterm |= USER_MOUSE;
         }
         if (!local.future_login) throw 'missing [future_login] section';
         var anim = {};
+        var scene3dCfg = {};
         for (var key in local.future_login) {
             if (key.indexOf('animations.') === 0) {
                 var sub = key.substr('animations.'.length); anim[sub] = local.future_login[key]; delete local.future_login[key];
+            } else if (key.indexOf('scene3d.') === 0) {
+                var s3 = key.substr('scene3d.'.length); scene3dCfg[s3] = local.future_login[key]; delete local.future_login[key];
             }
         }
         // Manual copy (avoid relying on native Object.assign across nodes)
@@ -92,6 +103,10 @@ console.autoterm |= USER_MOUSE;
         if (Object.keys(anim).length) {
             opts.animations = {};
             for (var __a in anim) if (Object.prototype.hasOwnProperty.call(anim, __a)) opts.animations[__a] = anim[__a];
+        }
+        if (Object.keys(scene3dCfg).length) {
+            opts.scene3d = {};
+            for (var __s in scene3dCfg) if (Object.prototype.hasOwnProperty.call(scene3dCfg, __s)) opts.scene3d[__s] = scene3dCfg[__s];
         }
         if (opts.debug) { try { log(LOG_DEBUG, 'future-login config loaded from ' + __cfg_path); } catch (e) { } }
     } catch (e) {
@@ -230,6 +245,8 @@ console.autoterm |= USER_MOUSE;
         this.promptFrame = null;    // prompt & user input echo
         this.headerFrame = null;    // header/title frame
         this.headerSepFrame = null; // separator line below header
+        this.depth = null;          // 3dBBS text depth layers (null off 3dBBS)
+        this._initDepth();          // installed BEFORE the frames so every cell is tagged
         this._initFrames();
         this.animMgr = null;
         this._initAnimations();
@@ -356,6 +373,9 @@ console.autoterm |= USER_MOUSE;
         try { if (this.animMgr) { try { this.animMgr.dispose(); } catch (e) { } } } catch (e) { }
         // Close frames explicitly (prompt first, then others)
         try { this._closeFrames(); } catch (e) { }
+        // Un-patch frame.js and flatten the depth table before handing the
+        // terminal to the shell, the signup module or a raw ANSI screen.
+        try { this._disposeDepth(); } catch (e) { }
         // Null out heavy references to encourage GC in JS runtime
         try { this.animMgr = null; } catch (e) { }
         try { this.rootFrame = this.canvasFrame = this.formHostFrame = this.menuFrame = this.promptFrame = this.msgFrame = null; } catch (e) { }
@@ -496,8 +516,18 @@ console.autoterm |= USER_MOUSE;
                 var pass = this.promptBuffer.toUpperCase();
                 if (pass === this._user.security.password) {
                     var self = this;
+                    // bbs.login() matches on alias; the stored real name only works
+                    // when LOGIN_REALNAME is enabled in main.ini (it is not here)
+                    if (!bbs.login(self._user.alias, pass, pass)) {
+                        this._showMessage("Login failed - contact sysop", LIGHTRED);
+                        this.promptBuffer = '';
+                        this.promptFrame.clear();
+                        this.state = STATE.MENU;
+                        this.promptMode = false;
+                        this._updateState();
+                        break;
+                    }
                     this._showMessage("SUCCESS", LIGHTGREEN);
-                    bbs.login(self._user.name, pass, pass);
                     this.cleanupAndExit(function (done) {
                         self.state = STATE.DONE;
                         self.done = true;
@@ -557,6 +587,76 @@ console.autoterm |= USER_MOUSE;
                 break;
         }
         this._bringFgFramesToTop();
+    };
+
+    // --- 3dBBS depth ---------------------------------------------------------
+    // The login screen already has a z-order; it is just never stated. Frames
+    // are stacked canvas -> form host -> text, and the eye is meant to read
+    // them that way. On the 3dBBS terminal that stack becomes literal:
+    //
+    //   backdrop  the root frame - the back wall
+    //   canvas    the full-screen animation canvas (starfield, plasma, rain)
+    //   float     frames an effect spawns over it (avatars, the figlet box),
+    //             so they drift in front of the backdrop rather than inside it
+    //   card      the bordered form host - the login panel floats forward
+    //   content   header, menu, message and prompt: the reading plane, kept
+    //             nearest the glass so the lightbar and typed text stay crisp
+    //
+    // Ancestry decides the band, tree identity first at each hop, exactly as
+    // the shell's text_depth_policy does: the form host is a child of the
+    // canvas, so it has to match as itself before the walk reaches the canvas
+    // and drags the whole panel to the back wall.
+    // Layer index is the array index, and layer 0 must stay the glass.
+    var DEPTH_BAND_ORDER = ['glass', 'content', 'card', 'float', 'canvas', 'backdrop'];
+    var DEPTH_BANDS = {
+        glass: 0.0,      // raw console output and anything unrecognized
+        content: 0.08,   // the reading plane: header, menu, prompt, messages
+        card: 0.22,      // the surface those sit on, a shallow relief behind them
+        float: 0.5,      // frames an effect spawns over its canvas
+        canvas: 0.85,    // the full-screen animation canvas
+        backdrop: 1.0    // the root frame: the back wall
+    };
+
+    FutureLogin.prototype._depthBandFor = function (frame) {
+        var node = frame;
+        var hops;
+        for (hops = 0; node && hops < 8; hops++) {
+            if (node === this.headerFrame || node === this.headerSepFrame
+                || node === this.menuFrame || node === this.msgFrame
+                || node === this.promptFrame) return 'content';
+            if (node === this.formHostFrame) return 'card';
+            if (node === this.canvasFrame) return frame === this.canvasFrame ? 'canvas' : 'float';
+            if (node === this.rootFrame) return 'backdrop';
+            try { node = node.parent; } catch (e) { return 'glass'; }
+        }
+        return 'glass';
+    };
+
+    FutureLogin.prototype._initDepth = function () {
+        if (!Scene3dMod || !Scene3dMod.supportsTextLayers(Scene3dVersion)) return;
+        var cfg = opts.scene3d || {};
+        if (cfg.text_depth === false) return;
+        var spread = parseFloat(cfg.text_depth_spread);
+        if (isNaN(spread)) spread = 3;
+        if (spread < 0.5) spread = 0.5;
+        if (spread > 8) spread = 8;
+        var self = this;
+        var depth = new Scene3dMod.TextDepthLayers({
+            spread: spread,
+            order: DEPTH_BAND_ORDER,
+            depths: DEPTH_BANDS,
+            bandFor: function (frame) { return self._depthBandFor(frame); },
+            log: function (msg) { if (self.debug) try { log(LOG_DEBUG, 'future-login ' + msg); } catch (e) { } }
+        });
+        // Frames do not exist yet - bandFor reads them lazily, and the patch
+        // only ever runs at cycle() time, which is later still.
+        if (depth.install(typeof Display !== 'undefined' ? Display : null)) this.depth = depth;
+    };
+
+    FutureLogin.prototype._disposeDepth = function () {
+        if (!this.depth) return;
+        try { this.depth.dispose(); } catch (e) { }
+        this.depth = null;
     };
 
     FutureLogin.prototype._initFrames = function () {
