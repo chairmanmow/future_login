@@ -15,6 +15,8 @@ interface Fish { y: number; sp: number; dir: number; col: number }
 export class PondView extends ComposedView {
   id = 'pond';
   name = 'Pond';
+  override intro = 'splash' as const;
+  override ambient = 'water' as const;
   weight = 1;
   tiers: Tier[] = ['full', 'lite'];
   skin: PanelSkin = { fg: 11, bg: 1, title: 15, hiFg: 0, hiBg: 3, barFg: 11 };
@@ -24,7 +26,6 @@ export class PondView extends ComposedView {
     badpass: [{ w: 'SAW' as const, f: 200, ms: 60 }, { w: 'SAW' as const, f: 140, ms: 160 }],
     success: [{ w: 'SIN' as const, f: 392, ms: 200 }, { w: 'SIN' as const, f: 494, ms: 200 }, { w: 'SIN' as const, f: 587, ms: 400 }],
   };
-  override ambient = 'water' as const;
   private fish: Fish[] = [];
   private rings: number[][] = [];
   private bubbles: { x: number; at: number; ch: string }[] = [];

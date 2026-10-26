@@ -31,7 +31,7 @@ function fallback(reason: string): void {
 
 function main(): void {
   const cfg = loadConfig();
-  const rt = createSbbsRuntime({ host: cfg.host, webUrl: cfg.webUrl, debug: cfg.debug });
+  const rt = createSbbsRuntime({ host: cfg.host, webUrl: cfg.webUrl, debug: cfg.debug, soundDir: cfg.soundDir ? cfg.soundDir.replace(/([^\/])$/, '$1/') : MODULE_DIR + 'sounds/' });
   // mirrors the stock login module's inactivity handling for non-ANSI callers
   try {
     if (cfg.inactiveHangup && cfg.inactiveHangup < console.max_socket_inactivity && !rt.term.ansi()) console.max_socket_inactivity = cfg.inactiveHangup;

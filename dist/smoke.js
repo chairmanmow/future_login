@@ -386,6 +386,25 @@
       return FakeArt2;
     })()
   );
+  var FakeSounds = (
+    /** @class */
+    (function() {
+      function FakeSounds2() {
+        this.files = {};
+      }
+      FakeSounds2.prototype.list = function() {
+        var out = [];
+        for (var k in this.files)
+          if (Object.prototype.hasOwnProperty.call(this.files, k))
+            out.push(k);
+        return out;
+      };
+      FakeSounds2.prototype.read = function(rel) {
+        return this.files[rel] !== void 0 ? this.files[rel] : null;
+      };
+      return FakeSounds2;
+    })()
+  );
   var FakeHasher = (
     /** @class */
     (function() {
@@ -415,7 +434,8 @@
       board: new FakeBoard(),
       client: client,
       hasher: new FakeHasher(),
-      art: new FakeArt()
+      art: new FakeArt(),
+      sounds: new FakeSounds()
     };
   }
 
@@ -1332,6 +1352,219 @@
     return out;
   }
 
+  // build/audio/ambient.js
+  var AMBIENT_RATE = 11025;
+  var TWO_PI = Math.PI * 2;
+  function pingAt(p, i) {
+    var dt = (i - p.at) / AMBIENT_RATE;
+    if (dt < 0)
+      return 0;
+    var env = Math.exp(-dt / p.tau);
+    if (env < 2e-3)
+      return 0;
+    var s = Math.sin(TWO_PI * p.f * dt);
+    return (p.w === "sq" ? (s >= 0 ? 1 : -1) * 0.6 : s) * env * p.amp;
+  }
+  function pings(list, i) {
+    var v = 0;
+    for (var k = list.length - 1; k >= 0; k--) {
+      var p = list[k];
+      if (i > p.at && (i - p.at) / AMBIENT_RATE > p.tau * 6.5) {
+        list.splice(k, 1);
+        continue;
+      }
+      v += pingAt(p, i);
+    }
+    return v;
+  }
+  function times(rng, seconds, count, gap) {
+    var out = [];
+    for (var tries = 0; tries < count * 10 && out.length < count; tries++) {
+      var t = 0.1 + rng() * (seconds - 0.4);
+      var ok = true;
+      for (var i = 0; i < out.length; i++)
+        if (Math.abs(out[i] - t) < gap) {
+          ok = false;
+          break;
+        }
+      if (ok)
+        out.push(t);
+    }
+    out.sort(function(a, b) {
+      return a - b;
+    });
+    return out;
+  }
+  function sine(hz, i) {
+    return Math.sin(TWO_PI * hz * i / AMBIENT_RATE);
+  }
+  function ambientWav(kind, seconds, rng) {
+    var n = Math.floor(AMBIENT_RATE * seconds);
+    var R2 = AMBIENT_RATE;
+    var out = "";
+    var lp = 0, lp2 = 0, brown = 0;
+    var live = [];
+    var queued = [];
+    var queue = function(t2, f2, tau, amp, w) {
+      queued.push({ at: Math.floor(t2 * R2), f: f2, tau: tau, amp: amp, w: w });
+    };
+    var PENT = [523, 587, 659, 784, 880, 1046, 1174];
+    if (kind === "hum") {
+      var ts = times(rng, seconds, 3, 0.3);
+      for (var k = 0; k < ts.length; k++)
+        queue(ts[k], 3e3 + rng() * 2e3, 4e-3, 0.5);
+    }
+    if (kind === "fans") {
+      var ts = times(rng, seconds, 2, 0.6);
+      for (var k = 0; k < ts.length; k++)
+        for (var j = 0; j < 4; j++)
+          queue(ts[k] + j * 0.03, 2400, 3e-3, 0.35);
+    }
+    if (kind === "street") {
+      var ts = times(rng, seconds, 1, 1);
+      for (var k = 0; k < ts.length; k++) {
+        queue(ts[k], 349, 0.25, 0.08);
+        queue(ts[k], 440, 0.25, 0.06);
+      }
+    }
+    if (kind === "hall") {
+      var ts = times(rng, seconds, Math.max(1, Math.round(seconds / 1.4)), 0.9);
+      for (var k = 0; k < ts.length; k++) {
+        var c = 6 + Math.floor(rng() * 5);
+        for (var j = 0; j < c; j++)
+          queue(ts[k] + j * 0.028, 1800 + rng() * 600, 4e-3, 0.4);
+      }
+    }
+    if (kind === "vault") {
+      for (var t = 0.5; t < seconds; t += 1)
+        queue(t, 2200, 0.025, 0.3);
+    }
+    if (kind === "arcade") {
+      var ts = times(rng, seconds, Math.round(seconds * 1.5), 0.25);
+      for (var k = 0; k < ts.length; k++) {
+        var f = PENT[Math.floor(rng() * PENT.length)];
+        queue(ts[k], f, 0.05, 0.14, "sq");
+        if (rng() < 0.5)
+          queue(ts[k] + 0.07, f * 1.5, 0.05, 0.12, "sq");
+      }
+    }
+    if (kind === "machine") {
+      var ts = times(rng, seconds, Math.round(seconds * 1.2), 0.3);
+      for (var k = 0; k < ts.length; k++)
+        queue(ts[k], 1200 + rng() * 2e3, 3e-3, 0.45);
+      for (var t = 1; t < seconds; t += 2) {
+        queue(t, 220, 0.02, 0.2, "sq");
+        queue(t + 0.05, 330, 0.02, 0.2, "sq");
+      }
+    }
+    if (kind === "space") {
+      var ts = times(rng, seconds, Math.round(seconds * 0.75), 0.5);
+      for (var k = 0; k < ts.length; k++)
+        queue(ts[k], rng() < 0.3 ? 2600 : 1800, 0.09, 0.22);
+    }
+    if (kind === "water") {
+      var ts = times(rng, seconds, Math.round(seconds * 0.9), 0.35);
+      for (var k = 0; k < ts.length; k++)
+        queue(ts[k], 1400 + rng() * 1200, 0.06, 0.35);
+    }
+    if (kind === "rain") {
+      var ts = times(rng, seconds, 1, 1);
+      for (var k = 0; k < ts.length; k++)
+        queue(ts[k], 55, 0.9, 1e-3);
+    }
+    queued.sort(function(a, b) {
+      return a.at - b.at;
+    });
+    var nextQueued = 0;
+    var thunderAt = kind === "rain" && queued.length ? queued[0].at : -1;
+    var cricketAt = kind === "water" ? Math.floor(rng() * n * 0.5) : -1;
+    for (var i = 0; i < n; i++) {
+      while (nextQueued < queued.length && queued[nextQueued].at <= i)
+        live.push(queued[nextQueued++]);
+      var white = rng() * 2 - 1;
+      var t = i / R2;
+      var v = 0;
+      switch (kind) {
+        case "hum":
+          lp += (white - lp) * 0.05;
+          v = sine(60, i) * 0.22 + sine(120, i) * 0.07 + lp * 0.12 + pings(live, i);
+          break;
+        case "fans":
+          lp += (white - lp) * 0.12;
+          v = lp * (0.62 + 0.18 * sine(0.7, i)) * 0.9 + pings(live, i);
+          break;
+        case "street":
+          brown += (white - brown) * 0.02;
+          lp += (white - lp) * 0.08;
+          v = brown * 5 * (0.55 + 0.45 * sine(0.15, i)) + lp * 0.06 + pings(live, i);
+          break;
+        case "hall":
+          lp += (white - lp) * 0.08;
+          lp2 += (white - lp2) * 2e-3;
+          v = lp * (0.3 + lp2 * 6) * 0.6 + pings(live, i);
+          break;
+        case "vault":
+          lp += (white - lp) * 0.03;
+          v = sine(41, i) * 0.2 + sine(41.6, i) * 0.18 + lp * 0.5 * 0.1 + pings(live, i);
+          break;
+        case "hiss": {
+          lp += (white - lp) * 0.6;
+          var bleed = Math.max(0, sine(0.1, i)) * 0.06;
+          v = lp * 0.25 * (0.85 + 0.15 * sine(0.3, i)) + Math.sin(TWO_PI * (440 + 30 * sine(2, i)) * t) * bleed;
+          break;
+        }
+        case "arcade":
+          lp += (white - lp) * 0.08;
+          v = (sine(100, i) >= 0 ? 1 : -1) * 0.05 + lp * 0.08 + pings(live, i);
+          break;
+        case "machine":
+          lp += (white - lp) * 0.2;
+          v = lp * 0.4 + sine(50, i) * 0.06 + pings(live, i);
+          break;
+        case "space":
+          v = (sine(110, i) * 0.22 + sine(110.7, i) * 0.2) * (0.8 + 0.2 * sine(0.08, i)) + sine(165, i) * 0.06 * Math.max(0, sine(0.05, i)) + pings(live, i);
+          break;
+        case "water": {
+          lp += (white - lp) * 0.04;
+          lp2 += (lp - lp2) * 0.02;
+          var swell = 0.6 + 0.4 * sine(0.3, i);
+          var cricket = 0;
+          if (cricketAt >= 0 && i >= cricketAt && i < cricketAt + R2 * 1.2)
+            cricket = sine(4200, i) * Math.max(0, sine(30, i)) * 0.07;
+          v = lp2 * 6 * swell + cricket + pings(live, i);
+          break;
+        }
+        case "rain": {
+          lp += (white - lp) * 0.25;
+          v = lp * 0.5;
+          if (rng() < 4e-3)
+            v += (rng() - 0.5) * 1.2;
+          brown += (white - brown) * 0.015;
+          if (thunderAt >= 0 && i >= thunderAt) {
+            var dt = (i - thunderAt) / R2;
+            if (dt < 1.4)
+              v += brown * 10 * Math.sin(Math.PI * dt / 1.4);
+          }
+          var flicker = sine(0.9, i) > 0.7 ? 0.3 : 1;
+          v += sine(120, i) * 0.05 * flicker;
+          break;
+        }
+        default:
+          break;
+      }
+      var edge = Math.min(i, n - 1 - i);
+      if (edge < 400)
+        v *= edge / 400;
+      out += sample8(v);
+    }
+    return wavHeader(out.length, AMBIENT_RATE) + out;
+  }
+  function sample8(v) {
+    var s = Math.round(128 + v * 100);
+    s = s < 0 ? 0 : s > 255 ? 255 : s;
+    return String.fromCharCode(s);
+  }
+
   // build/audio/apc.js
   var APC = "\x1B_SyncTERM:";
   var ST = "\x1B\\";
@@ -1340,8 +1573,12 @@
   var FX_SLOT = 2;
   var AMBIENT_SLOT = 3;
   var PROBE_SLOT = 0;
+  var FILE_SLOT = 4;
   function apcFeatureQuery() {
     return APC + "Q;libsndfile" + ST;
+  }
+  function apcCacheList(glob) {
+    return APC + "C;L;" + glob + ST;
   }
   function apcStore(name, base642) {
     return APC + "C;S;" + name + ";" + base642 + ST;
@@ -1379,37 +1616,6 @@
   function wavHeader(dataBytes, rate) {
     return "RIFF" + u32(36 + dataBytes) + "WAVEfmt " + u32(16) + u16(1) + u16(1) + u32(rate) + u32(rate) + u16(1) + u16(8) + "data" + u32(dataBytes);
   }
-  var AMBIENT_RATE = 11025;
-  function ambientWav(kind, seconds, rng) {
-    var n = Math.floor(AMBIENT_RATE * seconds);
-    var out = "";
-    var lp = 0, lp2 = 0;
-    for (var i = 0; i < n; i++) {
-      var white = rng() * 2 - 1;
-      var v = 0;
-      if (kind === "rain") {
-        lp += (white - lp) * 0.25;
-        v = lp * 0.5;
-        if (rng() < 4e-3)
-          v += (rng() - 0.5) * 1.2;
-      } else if (kind === "hiss") {
-        lp += (white - lp) * 0.6;
-        v = lp * 0.25;
-      } else {
-        lp += (white - lp) * 0.04;
-        lp2 += (lp - lp2) * 0.02;
-        var swell = 0.6 + 0.4 * Math.sin(i / AMBIENT_RATE * Math.PI * 2 * 0.3);
-        v = lp2 * 6 * swell;
-      }
-      var edge = Math.min(i, n - 1 - i);
-      if (edge < 400)
-        v *= edge / 400;
-      var s = Math.round(128 + v * 100);
-      s = s < 0 ? 0 : s > 255 ? 255 : s;
-      out += String.fromCharCode(s);
-    }
-    return wavHeader(out.length, AMBIENT_RATE) + out;
-  }
   function silentWav() {
     var n = Math.floor(AMBIENT_RATE * 0.06);
     var out = "";
@@ -1446,12 +1652,245 @@
     new: [{ w: "SIN", f: note(5), ms: 80 }, { w: "SIN", f: note(9), ms: 80 }, { w: "SIN", f: note(12), ms: 160 }]
   };
 
+  // build/audio/fx.js
+  var R = AMBIENT_RATE;
+  var DTMF = [[941, 1336], [697, 1209], [697, 1336], [697, 1477], [770, 1209], [770, 1336], [770, 1477], [852, 1209], [852, 1336], [852, 1477]];
+  function between(t, a, b) {
+    return t >= a && t < b;
+  }
+  function ramp(t, a, b) {
+    return t <= a ? 0 : t >= b ? 1 : (t - a) / (b - a);
+  }
+  function fxWav(kind, rng) {
+    var live = [];
+    var q = [];
+    var ping = function(t2, f2, tau, amp, w) {
+      q.push({ at: Math.floor(t2 * R), f: f2, tau: tau, amp: amp, w: w });
+    };
+    var seconds = 2;
+    var digits = [];
+    switch (kind) {
+      case "modem":
+        seconds = 3.3;
+        for (var d = 0; d < 7; d++)
+          digits.push(Math.floor(rng() * 10));
+        break;
+      case "post":
+        seconds = 2.1;
+        ping(0.3, 2400, 3e-3, 0.4);
+        ping(0.34, 2400, 3e-3, 0.4);
+        ping(0.37, 2200, 3e-3, 0.3);
+        ping(0.95, 2400, 3e-3, 0.35);
+        break;
+      case "door":
+        seconds = 1.7;
+        ping(1.35, 3e3, 4e-3, 0.5);
+        break;
+      case "flapboard": {
+        seconds = 1.9;
+        for (var t = 0.05; t < 1.1; t += 0.025)
+          if (rng() < 1 - t * 0.55)
+            ping(t, 1500 + rng() * 1200, 4e-3, 0.2 + rng() * 0.3);
+        ping(1.2, 1046, 0.18, 0.35);
+        ping(1.42, 880, 0.18, 0.33);
+        ping(1.64, 698, 0.25, 0.3);
+        break;
+      }
+      case "vaultdoor": {
+        seconds = 2.7;
+        var t = 0.02, gap = 0.11;
+        while (t < 1.2) {
+          ping(t, 1800 + rng() * 400, 4e-3, 0.35);
+          t += gap;
+          gap = t < 0.6 ? Math.max(0.03, gap * 0.82) : gap * 1.25;
+        }
+        for (var k = 0; k < 3; k++) {
+          var at = 1.3 + k * 0.2;
+          ping(at, 180, 0.03, 0.5, "sq");
+          ping(at, 2200, 0.05, 0.3);
+        }
+        break;
+      }
+      case "tuning":
+        seconds = 2.4;
+        ping(0.5, 660, 0.06, 0.12);
+        ping(1.1, 880, 0.05, 0.1);
+        break;
+      case "coin":
+        seconds = 1.5;
+        ping(0, 2600, 0.03, 0.5);
+        ping(0.18, 2600, 0.025, 0.35);
+        ping(0.3, 2600, 0.02, 0.25);
+        ping(0.38, 2600, 0.015, 0.18);
+        for (var t = 0.45; t < 0.7; t += 0.02)
+          ping(t, 2e3 + rng() * 1500, 3e-3, 0.2);
+        ping(0.9, 1318, 0.06, 0.3, "sq");
+        ping(0.98, 1760, 0.14, 0.3, "sq");
+        break;
+      case "rackpower":
+        seconds = 2.2;
+        ping(0, 1500, 4e-3, 0.6);
+        ping(5e-3, 90, 0.03, 0.5);
+        ping(1.75, 880, 0.1, 0.25, "sq");
+        break;
+      case "launch":
+        seconds = 2.6;
+        break;
+      case "splash":
+        seconds = 1.8;
+        ping(0.6, 2200, 0.06, 0.3);
+        ping(0.95, 1800, 0.06, 0.3);
+        ping(1.3, 2600, 0.06, 0.28);
+        break;
+      case "neonflicker":
+        seconds = 2;
+        break;
+      default:
+        break;
+    }
+    q.sort(function(a, b) {
+      return a.at - b.at;
+    });
+    var gate = [];
+    if (kind === "neonflicker") {
+      var on = false;
+      for (var t = 0; t < 1.1; t += 0.04) {
+        if (rng() < 0.45)
+          on = !on;
+        gate.push(on);
+      }
+    }
+    var n = Math.floor(R * seconds);
+    var out = "", next = 0, lp = 0, lp2 = 0, brown = 0, lpCoef = 0.5;
+    for (var i = 0; i < n; i++) {
+      while (next < q.length && q[next].at <= i)
+        live.push(q[next++]);
+      var t = i / R, white = rng() * 2 - 1;
+      var v = 0;
+      switch (kind) {
+        case "modem": {
+          if (between(t, 0, 0.35))
+            v = (sine(350, i) + sine(440, i)) * 0.18;
+          else if (between(t, 0.45, 1.5)) {
+            var k = Math.floor((t - 0.45) / 0.15), ph = (t - 0.45) % 0.15;
+            if (k < digits.length && ph < 0.09) {
+              var d = DTMF[digits[k]];
+              v = (sine(d[0], i) + sine(d[1], i)) * 0.2;
+            }
+          } else if (between(t, 1.6, 2.1))
+            v = sine(2100, i) * 0.28 * (Math.floor(t * 2.2) % 2 === 0 ? 1 : -1);
+          else if (between(t, 2.1, 2.8)) {
+            var step = Math.floor((t - 2.1) / 0.035) % 2;
+            lp += (white - lp) * 0.5;
+            v = (step ? sine(1200, i) : sine(2250, i)) * 0.22 + lp * 0.12 + sine(600, i) * 0.06;
+          } else if (between(t, 2.8, 3.3)) {
+            lp += (white - lp) * 0.35;
+            v = lp * 0.4 * (1 - ramp(t, 3, 3.3));
+          }
+          break;
+        }
+        case "post":
+          lp += (white - lp) * 0.12;
+          v = lp * 0.5 * ramp(t, 0, 1.2) * (0.8 + 0.2 * sine(5 * ramp(t, 0, 1.2), i));
+          if (between(t, 1.3, 1.46))
+            v += (sine(1e3, i) >= 0 ? 1 : -1) * 0.25;
+          v += pings(live, i);
+          break;
+        case "door": {
+          if (t < 0.95) {
+            var f = 160 - 50 * ramp(t, 0, 0.9) + 15 * sine(6, i);
+            var ph = f * t % 1;
+            lp += (white - lp) * 0.3;
+            v = (ph * 2 - 1) * 0.22 * ramp(t, 0, 0.5) + lp * 0.08 * ramp(t, 0, 0.3);
+          }
+          if (t >= 0.95) {
+            brown += (white - brown) * 0.05;
+            v = brown * 7 * Math.exp(-(t - 0.95) / 0.18);
+          }
+          v += pings(live, i);
+          break;
+        }
+        case "flapboard":
+          lp += (white - lp) * 0.06;
+          v = lp * 0.12 + pings(live, i);
+          break;
+        case "vaultdoor":
+          if (t >= 1.8) {
+            brown += (white - brown) * 0.02;
+            v = brown * 8 * Math.sin(Math.PI * ramp(t, 1.8, 2.7));
+          }
+          v += sine(41, i) * 0.08 + pings(live, i);
+          break;
+        case "tuning": {
+          lp += (white - lp) * 0.6;
+          var settle = ramp(t, 1.6, 2);
+          v = lp * (0.28 - 0.18 * settle);
+          if (t < 1.7) {
+            var f = 2200 - 2050 * ramp(t, 0, 1.6);
+            v += Math.sin(TWO_PI * f * t) * 0.15 * (1 - ramp(t, 1.4, 1.7));
+          }
+          v += pings(live, i);
+          break;
+        }
+        case "coin":
+          v = pings(live, i);
+          break;
+        case "rackpower": {
+          lp += (white - lp) * 0.2;
+          v = lp * 0.45 * ramp(t, 0.1, 1.5);
+          if (between(t, 0.2, 1.6)) {
+            var f = 60 + 180 * ramp(t, 0.2, 1.6);
+            v += Math.sin(TWO_PI * f * t) * 0.12;
+          }
+          v += pings(live, i);
+          break;
+        }
+        case "launch": {
+          brown += (white - brown) * 0.015;
+          v = brown * 9 * Math.sin(Math.PI * Math.min(1, t / 2)) * 0.9;
+          lp += (white - lp) * 0.5;
+          v += lp * 0.04;
+          for (var k = 0; k < 3; k++) {
+            var at = 1.9 + k * 0.2;
+            if (between(t, at, at + 0.06))
+              v += Math.sin(TWO_PI * (800 + 1600 * (t - at) / 0.06) * (t - at)) * 0.25;
+          }
+          break;
+        }
+        case "splash": {
+          lpCoef = 0.9 - 0.8 * ramp(t, 0, 0.5);
+          lp += (white - lp) * lpCoef;
+          v = lp * 0.6 * Math.exp(-t / 0.25);
+          lp2 += (lp - lp2) * 0.02;
+          v += lp2 * 3 * ramp(t, 0.3, 1);
+          v += pings(live, i);
+          break;
+        }
+        case "neonflicker": {
+          var on = t < 1.1 ? !!gate[Math.min(gate.length - 1, Math.floor(t / 0.04))] : true;
+          var buzz = (sine(120, i) + sine(240, i) * 0.5 + sine(360, i) * 0.3) * 0.2;
+          v = on ? buzz * (t < 1.1 ? 1 : 0.6 + 0.4 * ramp(t, 1.1, 1.5)) : 0;
+          if (t < 1.1 && rng() < 0.01)
+            v += (rng() - 0.5) * 0.8;
+          break;
+        }
+        default:
+          break;
+      }
+      var edge = Math.min(i, n - 1 - i);
+      if (edge < 200)
+        v *= edge / 200;
+      out += sample8(v);
+    }
+    return wavHeader(out.length, R) + out;
+  }
+
   // build/audio/player.js
   function waitFor(term, pattern, timeoutMs, now) {
     var deadline = now() + Math.max(1, timeoutMs);
     var buf = "";
-    var hit = false;
-    while (buf.length < 1024 && now() < deadline) {
+    var hit = null;
+    while (buf.length < 65536 && now() < deadline) {
       var remaining = deadline - now();
       var v = term.readByte(Math.max(1, Math.min(50, remaining)));
       if (v < 0)
@@ -1459,7 +1898,7 @@
       buf += String.fromCharCode(v & 255);
       var m = pattern.exec(buf);
       if (m) {
-        hit = true;
+        hit = m;
         buf = buf.substring(0, m.index || 0) + buf.substring((m.index || 0) + m[0].length);
         break;
       }
@@ -1479,6 +1918,52 @@
       return "apc";
     return "none";
   }
+  function parseCacheList(reply) {
+    var out = {};
+    var lines = reply.split("\n");
+    for (var i = 0; i < lines.length; i++) {
+      var m = /^([^\t\r]+)\t([0-9a-fA-F]{32})/.exec(lines[i]);
+      if (m)
+        out[m[1]] = m[2].toLowerCase();
+    }
+    return out;
+  }
+  function readCacheList(term, now) {
+    term.write(apcCacheList("fl-*"));
+    var m = waitFor(term, /\x1b_SyncTERM:C;L([\s\S]*?)(?:\x1b\\|\x9c)/, 1200, now);
+    return m ? m[1] : "";
+  }
+  var EVENT_ROLES = ["key", "back", "found", "notfound", "badpass", "locked", "success", "panel", "panelclose", "invalid", "accepted", "sent", "new"];
+  var EXTS = ["wav", "ogg", "flac", "mp3"];
+  var FILE_CAP = { full: 15e5, lite: 16e4, static: 0 };
+  function filesFor(src, viewId, hash, cap) {
+    var all = src.list();
+    var have = {};
+    for (var i = 0; i < all.length; i++)
+      have[all[i]] = true;
+    var pick = function(dir, role2) {
+      for (var e = 0; e < EXTS.length; e++) {
+        var rel2 = dir + "/" + role2 + "." + EXTS[e];
+        if (have[rel2])
+          return rel2;
+      }
+      return null;
+    };
+    var out = [];
+    var roles = ["intro", "loop"].concat(EVENT_ROLES);
+    for (var r = 0; r < roles.length; r++) {
+      var role = roles[r];
+      var rel = pick(viewId, role) || (role !== "intro" && role !== "loop" ? pick("common", role) : null);
+      if (!rel)
+        continue;
+      var data = src.read(rel);
+      if (!data || data.length > cap)
+        continue;
+      var ext = rel.substr(rel.lastIndexOf("."));
+      out.push({ role: role, name: "fl-" + rel.substr(0, rel.indexOf("/")) + "-" + role + ext, data: data, md5: hash(data).toLowerCase() });
+    }
+    return out;
+  }
   var Player = (
     /** @class */
     (function() {
@@ -1487,6 +1972,12 @@
         this.rng = rng;
         this.ambientKind = "none";
         this.ambientUploaded = {};
+        this.cached = {};
+        this.ready = {};
+        this.queue = [];
+        this.lastUpload = 0;
+        this.loopWanted = false;
+        this.pumpGapMs = 300;
         this.kind = kind;
         this.isMuted = muted;
         if (this.on())
@@ -1501,36 +1992,114 @@
       Player2.prototype.on = function() {
         return this.supported() && !this.isMuted;
       };
+      Player2.prototype.setCache = function(listing) {
+        this.cached = parseCacheList(listing);
+      };
+      Player2.prototype.prepare = function(files, tier) {
+        this.ready = {};
+        this.queue = [];
+        this.loopWanted = false;
+        this.pumpGapMs = tier === "full" ? 300 : 700;
+        if (!this.supported())
+          return;
+        for (var i = 0; i < files.length; i++) {
+          var f = files[i];
+          if (f.role === "intro")
+            this.send(f);
+          else
+            this.queue.push(f);
+        }
+      };
+      Player2.prototype.send = function(f) {
+        if (this.cached[f.name] !== f.md5) {
+          this.term.write(apcStore(f.name, base64(f.data)));
+          this.cached[f.name] = f.md5;
+        }
+        this.ready[f.role] = f.name;
+        if (f.role === "loop" && this.loopWanted && !this.isMuted)
+          this.startLoop();
+      };
+      Player2.prototype.pump = function(nowMs) {
+        if (!this.queue.length || nowMs - this.lastUpload < this.pumpGapMs)
+          return;
+        this.lastUpload = nowMs;
+        this.send(this.queue.shift());
+      };
+      Player2.prototype.hasFile = function(role) {
+        return !!this.ready[role];
+      };
+      Player2.prototype.playFile = function(name) {
+        this.term.write(apcFlush(FX_CHANNEL) + apcLoad(FILE_SLOT, name) + apcQueue(FX_CHANNEL, FILE_SLOT));
+      };
       Player2.prototype.setMuted = function(m) {
         this.isMuted = m;
         if (!this.supported())
           return;
         if (m)
           this.term.write(apcFlush(FX_CHANNEL) + apcFlush(AMBIENT_CHANNEL));
+        else if (this.ready["loop"] && this.loopWanted)
+          this.startLoop();
         else if (this.ambientKind !== "none")
           this.startAmbient(this.ambientKind);
       };
-      Player2.prototype.play = function(tones) {
-        if (!tones || !tones.length || !this.on())
+      Player2.prototype.intro = function(fallback) {
+        if (!this.on())
           return;
-        this.term.write(tonesWire(tones));
+        var name = this.ready["intro"];
+        if (name) {
+          this.playFile(name);
+          return;
+        }
+        if (!fallback)
+          return;
+        var fx = "fl-fx-" + fallback + ".wav";
+        if (!this.cached[fx]) {
+          this.term.write(apcStore(fx, base64(fxWav(fallback, this.rng))));
+          this.cached[fx] = "synth";
+        }
+        this.playFile(fx);
+      };
+      Player2.prototype.play = function(role, tones) {
+        if (!this.on())
+          return;
+        var name = this.ready[role];
+        if (name) {
+          this.playFile(name);
+          return;
+        }
+        if (tones && tones.length)
+          this.term.write(tonesWire(tones));
       };
       Player2.prototype.ambient = function(kind) {
         this.ambientKind = kind;
+        this.loopWanted = kind !== "none";
         if (!this.supported())
           return;
         if (kind === "none") {
           this.term.write(apcFlush(AMBIENT_CHANNEL));
           return;
         }
-        if (!this.isMuted)
+        if (this.isMuted)
+          return;
+        if (this.ready["loop"])
+          this.startLoop();
+        else if (!this.queuedRole("loop"))
           this.startAmbient(kind);
       };
+      Player2.prototype.queuedRole = function(role) {
+        for (var i = 0; i < this.queue.length; i++)
+          if (this.queue[i].role === role)
+            return true;
+        return false;
+      };
+      Player2.prototype.startLoop = function() {
+        this.term.write(apcFlush(AMBIENT_CHANNEL) + apcLoad(AMBIENT_SLOT, this.ready["loop"]) + apcQueue(AMBIENT_CHANNEL, AMBIENT_SLOT, true));
+      };
       Player2.prototype.startAmbient = function(kind) {
-        var name = "fl-" + kind + ".wav";
+        var name = "fl-bed-" + kind + ".wav";
         var s = apcFlush(AMBIENT_CHANNEL);
-        if (!this.ambientUploaded[kind]) {
-          s += apcStore(name, base64(ambientWav(kind, 2, this.rng)));
+        if (!this.ambientUploaded[kind] && !this.cached[name]) {
+          s += apcStore(name, base64(ambientWav(kind, 4, this.rng)));
           this.ambientUploaded[kind] = true;
         }
         s += apcLoad(AMBIENT_SLOT, name) + apcQueue(AMBIENT_CHANNEL, AMBIENT_SLOT, true);
@@ -1539,6 +2108,7 @@
       Player2.prototype.stop = function() {
         if (!this.supported())
           return;
+        this.queue = [];
         this.term.write(apcFlush(FX_CHANNEL) + apcFlush(AMBIENT_CHANNEL));
       };
       return Player2;
@@ -2442,7 +3012,7 @@
     return cols >= 100 ? 70 : 58;
   }
   function drawPanel(g, core, p, skin, st, hot) {
-    var cols = g.cols, R = g.rows;
+    var cols = g.cols, R2 = g.rows;
     var w = panelWidth(cols), x = Math.floor((cols - w) / 2);
     var up = function(v) {
       return skin.upper ? v.toUpperCase() : v;
@@ -2474,7 +3044,7 @@
     rows.push({ text: "" });
     for (var i = 0; i < p.items.length; i++)
       rows.push({ item: p.items[i], itemIndex: p.fields.length + i });
-    var h = rows.length + 3, y = Math.max(0, Math.floor((R - 2 - h) / 2));
+    var h = rows.length + 3, y = Math.max(0, Math.floor((R2 - 2 - h) / 2));
     g.curLayer = 0;
     g.curAmbient = false;
     g.fill(x, y, w, h, " ", 7, skin.bg);
@@ -2653,6 +3223,7 @@
           this.rt.log.info("audio " + kind);
           if (kind === "none")
             return;
+          this.player.setCache(readCacheList(this.rt.term, this.clockNow));
           var self_1 = this;
           this.core.audio = {
             supported: function() {
@@ -2696,12 +3267,28 @@
         if (!this.player)
           return;
         var own = this.view.sounds ? this.view.sounds[e] : void 0;
-        this.player.play(own || DEFAULT_SOUNDS[e]);
+        this.player.play(e, own || DEFAULT_SOUNDS[e]);
+      };
+      Session2.prototype.soundsFor = function() {
+        var _this = this;
+        if (!this.player || !this.player.supported())
+          return;
+        var cap = FILE_CAP[this.tier] || 0;
+        var files = cap > 0 ? filesFor(this.rt.sounds, this.view.id, function(s) {
+          return _this.rt.hasher.hash(s);
+        }, cap) : [];
+        this.player.prepare(files, this.tier);
+        this.ambientFor();
       };
       Session2.prototype.ambientFor = function() {
         if (!this.player)
           return;
-        this.player.ambient(this.tier === "full" && this.view.ambient ? this.view.ambient : "none");
+        this.player.ambient(this.tier !== "static" && this.view.ambient ? this.view.ambient : "none");
+      };
+      Session2.prototype.introFor = function() {
+        if (!this.player || this.tier === "static")
+          return;
+        this.player.intro(this.view.intro);
       };
       Session2.prototype.now = function() {
         return (this.rt.clock.now() - this.start) / 1e3;
@@ -2798,7 +3385,7 @@
           self.view.onEvent(e, self.ctx);
           self.playFor(e);
         });
-        this.ambientFor();
+        this.soundsFor();
       };
       Session2.prototype.switchView = function(dir) {
         var list = this.views;
@@ -2810,7 +3397,8 @@
         this.ctx = this.makeCtx();
         this.view.reset(this.ctx);
         this.writer.invalidate();
-        this.ambientFor();
+        this.soundsFor();
+        this.introFor();
         this.core.dirty = true;
       };
       Session2.prototype.setTier = function(t) {
@@ -2919,6 +3507,7 @@
           this.melting = false;
           this.artGrid = null;
           this.core.wake();
+          this.introFor();
           return;
         }
         for (var x = 0; x < this.size.cols; x++) {
@@ -3020,6 +3609,8 @@
         this.recedeArt();
         this.startMelt();
         core.wake();
+        if (!this.melting)
+          this.introFor();
         this.writer.reset();
         this.draw();
         var interval = frameIntervalMs(this.tier);
@@ -3046,6 +3637,8 @@
             }
           }
           core.tick();
+          if (this.player)
+            this.player.pump(this.rt.clock.now());
           if (core.mode === "success" && core.modeAge() * 1e3 >= cfg.successHoldMs)
             core.finish(core.handoff || "logon");
           var t = this.now();
@@ -3099,6 +3692,7 @@
       tier: null,
       color: null,
       sound: true,
+      soundDir: "",
       depth3d: true,
       host: "",
       webUrl: "",
@@ -3312,6 +3906,8 @@
       function ClassicView2() {
         this.id = "classic";
         this.name = "Classic";
+        this.intro = "modem";
+        this.ambient = "hum";
         this.weight = 1;
         this.tiers = ["full", "lite", "static"];
         this.minSize = { cols: 80, rows: 24 };
@@ -3568,6 +4164,8 @@
         var _this = _super !== null && _super.apply(this, arguments) || this;
         _this.id = "coldstart";
         _this.name = "Cold Start";
+        _this.intro = "post";
+        _this.ambient = "fans";
         _this.weight = 1.3;
         _this.tiers = ["full", "lite", "static"];
         _this.skin = { fg: 2, bg: 0, title: 10, hiFg: 0, hiBg: 2, barFg: 2 };
@@ -3732,6 +4330,8 @@
         var _this = _super !== null && _super.apply(this, arguments) || this;
         _this.id = "doorman";
         _this.name = "Doorman";
+        _this.intro = "door";
+        _this.ambient = "street";
         _this.weight = 1;
         _this.tiers = ["full", "lite", "static"];
         _this.skin = { fg: 15, bg: 1, title: 14, hiFg: 15, hiBg: 5, barFg: 15 };
@@ -3915,6 +4515,8 @@
         var _this = _super !== null && _super.apply(this, arguments) || this;
         _this.id = "departures";
         _this.name = "Departures";
+        _this.intro = "flapboard";
+        _this.ambient = "hall";
         _this.weight = 1;
         _this.tiers = ["full", "lite", "static"];
         _this.skin = { fg: 14, bg: 0, title: 14, hiFg: 0, hiBg: 3, barFg: 14, dbl: true, upper: true };
@@ -3936,7 +4538,7 @@
         this.rows = [];
         var online = b.onlineNames(), doors = b.doorNames(), msgs = b.newMessageCount();
         var h = new Date(ctx.rt.clock.now()).getHours();
-        var times = [0, 5, 10, 25, 30].map(function(m) {
+        var times2 = [0, 5, 10, 25, 30].map(function(m) {
           return (h < 10 ? "0" : "") + h + ":" + (m < 10 ? "0" : "") + m;
         });
         var specs = [
@@ -3949,7 +4551,7 @@
         for (var i = 0; i < specs.length; i++) {
           var sp = specs[i];
           var r = { t: new Flap(5, rng), d: new Flap(18, rng), g: new Flap(2, rng), m: new Flap(14, rng), alt: 0, remarks: sp[2] };
-          r.t.set(times[i], tier, 0.6);
+          r.t.set(times2[i], tier, 0.6);
           r.d.set(sp[0], tier, 0.6);
           r.g.set(sp[1], tier);
           r.m.set(sp[2][0], tier, 0.6);
@@ -4067,6 +4669,8 @@
         var _this = _super !== null && _super.apply(this, arguments) || this;
         _this.id = "vault";
         _this.name = "Vault";
+        _this.intro = "vaultdoor";
+        _this.ambient = "vault";
         _this.weight = 1;
         _this.tiers = ["full", "lite", "static"];
         _this.skin = { fg: 14, bg: 0, title: 14, hiFg: 0, hiBg: 6, barFg: 7, dbl: true };
@@ -4217,6 +4821,8 @@
         var _this = _super !== null && _super.apply(this, arguments) || this;
         _this.id = "tuner";
         _this.name = "Tuner";
+        _this.intro = "tuning";
+        _this.ambient = "hiss";
         _this.weight = 1;
         _this.tiers = ["full", "lite", "static"];
         _this.skin = { fg: 6, bg: 0, title: 14, hiFg: 0, hiBg: 6, barFg: 14, dbl: true };
@@ -4226,7 +4832,6 @@
           badpass: [{ w: "SAW", f: 90, ms: 300 }],
           success: [{ w: "SIN", f: 440, ms: 500 }]
         };
-        _this.ambient = "hiss";
         _this.needle = 8;
         return _this;
       }
@@ -4327,6 +4932,8 @@
         var _this = _super !== null && _super.apply(this, arguments) || this;
         _this.id = "arcade";
         _this.name = "High Score";
+        _this.intro = "coin";
+        _this.ambient = "arcade";
         _this.weight = 1;
         _this.tiers = ["full", "lite", "static"];
         _this.skin = { fg: 12, bg: 0, title: 14, hiFg: 15, hiBg: 4, barFg: 11, upper: true };
@@ -4423,6 +5030,8 @@
         var _this = _super !== null && _super.apply(this, arguments) || this;
         _this.id = "stack";
         _this.name = "Stack";
+        _this.intro = "rackpower";
+        _this.ambient = "machine";
         _this.weight = 1;
         _this.tiers = ["full", "lite", "static"];
         _this.skin = { fg: 9, bg: 0, title: 11, hiFg: 15, hiBg: 1, barFg: 9, dbl: true };
@@ -4558,6 +5167,8 @@
         var _this = _super !== null && _super.apply(this, arguments) || this;
         _this.id = "orbit";
         _this.name = "Orbit";
+        _this.intro = "launch";
+        _this.ambient = "space";
         _this.weight = 1;
         _this.tiers = ["full", "lite"];
         _this.skin = { fg: 5, bg: 0, title: 13, hiFg: 15, hiBg: 5, barFg: 11 };
@@ -4674,6 +5285,8 @@
         var _this = _super !== null && _super.apply(this, arguments) || this;
         _this.id = "pond";
         _this.name = "Pond";
+        _this.intro = "splash";
+        _this.ambient = "water";
         _this.weight = 1;
         _this.tiers = ["full", "lite"];
         _this.skin = { fg: 11, bg: 1, title: 15, hiFg: 0, hiBg: 3, barFg: 11 };
@@ -4683,7 +5296,6 @@
           badpass: [{ w: "SAW", f: 200, ms: 60 }, { w: "SAW", f: 140, ms: 160 }],
           success: [{ w: "SIN", f: 392, ms: 200 }, { w: "SIN", f: 494, ms: 200 }, { w: "SIN", f: 587, ms: 400 }]
         };
-        _this.ambient = "water";
         _this.fish = [];
         _this.rings = [];
         _this.bubbles = [];
@@ -4818,6 +5430,8 @@
         var _this = _super !== null && _super.apply(this, arguments) || this;
         _this.id = "neon";
         _this.name = "Neon Rain";
+        _this.intro = "neonflicker";
+        _this.ambient = "rain";
         _this.weight = 1;
         _this.tiers = ["full", "lite"];
         _this.skin = { fg: 13, bg: 0, title: 15, hiFg: 15, hiBg: 5, barFg: 13 };
@@ -4825,7 +5439,6 @@
         _this.sounds = {
           success: [{ w: "SAW", f: 120, ms: 350 }, { w: "SIN", f: 660, ms: 120 }]
         };
-        _this.ambient = "rain";
         _this.drops = [];
         _this.dead = -1;
         _this.deadUntil = 0;

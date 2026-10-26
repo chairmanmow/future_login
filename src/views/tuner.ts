@@ -17,6 +17,8 @@ const NOISE_CHARS = [SHADE_L, SHADE_M, SHADE_D, DOT];
 export class TunerView extends ComposedView {
   id = 'tuner';
   name = 'Tuner';
+  override intro = 'tuning' as const;
+  override ambient = 'hiss' as const;
   weight = 1;
   tiers: Tier[] = ['full', 'lite', 'static'];
   skin: PanelSkin = { fg: 6, bg: 0, title: 14, hiFg: 0, hiBg: 6, barFg: 14, dbl: true };
@@ -26,7 +28,6 @@ export class TunerView extends ComposedView {
     badpass: [{ w: 'SAW' as const, f: 90, ms: 300 }],
     success: [{ w: 'SIN' as const, f: 440, ms: 500 }],
   };
-  override ambient = 'hiss' as const;
   private needle = 8;
 
   protected override onReset(): void { this.needle = 8; }

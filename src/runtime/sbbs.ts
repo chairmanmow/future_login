@@ -3,7 +3,7 @@
  */
 import {
   Runtime, TerminalIo, Accounts, AccountInfo, Mail, Link, Store, IpState, ResetState, Clock, Rng, Logger, Board, ClientInfo,
-  Hasher, ArtSource, Tier, LinkReading, TopCaller,
+  Hasher, ArtSource, SoundSource, Tier, LinkReading, TopCaller,
 } from './types';
 import { parseIni } from '../config';
 import { trim } from '../core/std';
@@ -287,7 +287,27 @@ class SbbsArt implements ArtSource {
   }
 }
 
-export function createSbbsRuntime(opts: { host: string; webUrl: string; debug: boolean; artDir?: string }): Runtime {
+class SbbsSounds implements SoundSource {
+  constructor(private dir: string) { }
+  list(): string[] {
+    const out: string[] = [];
+    let subs: string[] = [];
+    try { subs = directory(this.dir + '*'); } catch (e) { return out; }
+    for (let i = 0; i < subs.length; i++) {
+      const sub = (subs[i] as string).replace(/[\\/]+$/, '');
+      const base = sub.substr(sub.lastIndexOf('/') + 1);
+      let files: string[] = [];
+      try { files = directory(sub + '/*.*'); } catch (e) { continue; }
+      for (let j = 0; j < files.length; j++) { const f = files[j] as string; out.push(base + '/' + f.substr(f.lastIndexOf('/') + 1)); }
+    }
+    return out;
+  }
+  read(rel: string): string | null {
+    try { const f = new File(this.dir + rel); if (!f.open('rb')) return null; const d = f.read(f.length); f.close(); return d && d.length ? d : null; } catch (e) { return null; }
+  }
+}
+
+export function createSbbsRuntime(opts: { host: string; webUrl: string; debug: boolean; artDir?: string; soundDir?: string }): Runtime {
   const clientInfo: ClientInfo = { ip: client.ip_address, host: client.host_name, protocol: client.protocol, port: client.port };
   return {
     term: new SbbsTerminal(),
@@ -302,5 +322,6 @@ export function createSbbsRuntime(opts: { host: string; webUrl: string; debug: b
     client: clientInfo,
     hasher: new SbbsHasher(),
     art: new SbbsArt(opts.artDir || system.text_dir + 'futureland/'),
+    sounds: new SbbsSounds(opts.soundDir || js.exec_dir + 'sounds/'),
   };
 }

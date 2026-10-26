@@ -16,6 +16,8 @@ const BRICK = rgb(74, 32, 28), PINK = rgb(255, 80, 200), RAIN_HI = rgb(150, 180,
 export class NeonView extends ComposedView {
   id = 'neon';
   name = 'Neon Rain';
+  override intro = 'neonflicker' as const;
+  override ambient = 'rain' as const;
   weight = 1;
   tiers: Tier[] = ['full', 'lite'];
   skin: PanelSkin = { fg: 13, bg: 0, title: 15, hiFg: 15, hiBg: 5, barFg: 13 };
@@ -23,7 +25,6 @@ export class NeonView extends ComposedView {
   override sounds = {
     success: [{ w: 'SAW' as const, f: 120, ms: 350 }, { w: 'SIN' as const, f: 660, ms: 120 }],
   };
-  override ambient = 'rain' as const;
   private drops: number[][] = [];
   private dead = -1;
   private deadUntil = 0;

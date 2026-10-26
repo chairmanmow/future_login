@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { wavHeader, base64, tonesWire, ambientWav, silentWav, apcQueue } from '../src/audio/apc';
-import { detectSink, Player } from '../src/audio/player';
+import { wavHeader, base64, tonesWire, ambientWav, silentWav, apcQueue, AMBIENT_KINDS } from '../src/audio/apc';
+import { detectSink, Player, parseCacheList, readCacheList, filesFor, SoundFile } from '../src/audio/player';
+import { fxWav, FX_KINDS } from '../src/audio/fx';
 import { probe3d, depthTableWire, may3dbbs, supportsTextLayers } from '../src/probe/depth3d';
 import { createFakeRuntime } from '../src/runtime/fake';
 import { SCENARIOS, runScenario } from '../src/testing/scenarios';
@@ -57,16 +58,112 @@ describe('sink detection', () => {
     const rt = createFakeRuntime();
     const p = new Player(rt.term, 'syncterm', false, () => 0.5);
     p.ambient('rain');
-    expect(rt.term.text()).toContain('fl-rain.wav');
+    expect(rt.term.text()).toContain('fl-bed-rain.wav');
     rt.term.out.length = 0;
     p.setMuted(true);
     expect(rt.term.text()).toContain('A;Flush;C=3');
-    p.play([{ w: 'SQ', f: 440, ms: 10 }]);
+    p.play('key', [{ w: 'SQ', f: 440, ms: 10 }]);
     expect(rt.term.text()).not.toContain('Synth');
     rt.term.out.length = 0;
     p.setMuted(false);
     expect(rt.term.text()).toContain('A;Queue;C=3;S=3;L');
-    expect(rt.term.text()).not.toContain('C;S;fl-rain');   // uploaded once
+    expect(rt.term.text()).not.toContain('C;S;fl-bed-rain');   // uploaded once
+  });
+});
+
+describe('synthesized fallbacks', () => {
+  it('every bed and every startup effect renders as bounded 8-bit samples', () => {
+    let seed = 7; const rng = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >>> 8) / 0x800000; };
+    for (let k = 0; k < AMBIENT_KINDS.length; k++) {
+      const w = ambientWav(AMBIENT_KINDS[k]!, 0.6, rng);
+      expect(w.length).toBe(44 + Math.floor(11025 * 0.6));
+      let lo = 255, hi = 0;
+      for (let i = 44; i < w.length; i++) { const c = w.charCodeAt(i); if (c < lo) lo = c; if (c > hi) hi = c; }
+      expect(hi).toBeGreaterThan(128);   // not silence
+      expect(lo).toBeLessThan(128);
+    }
+    for (let k = 0; k < FX_KINDS.length; k++) {
+      const w = fxWav(FX_KINDS[k]!, rng);
+      expect(w.length).toBeGreaterThan(44 + 11025);
+      expect(w.length).toBeLessThan(44 + 11025 * 4);
+      let hi = 0;
+      for (let i = 44; i < w.length; i++) if (w.charCodeAt(i) > hi) hi = w.charCodeAt(i);
+      expect(hi).toBeGreaterThan(140);
+    }
+  });
+  it('every view has its own startup effect and bed', () => {
+    const views = createViews();
+    const intros: { [k: string]: boolean } = {}, beds: { [k: string]: boolean } = {};
+    for (let i = 0; i < views.length; i++) {
+      const v = views[i]!;
+      expect(v.intro, v.id).toBeTruthy();
+      expect(v.ambient, v.id).toBeTruthy();
+      expect(intros[v.intro as string], v.id).toBeUndefined();
+      expect(beds[v.ambient as string], v.id).toBeUndefined();
+      intros[v.intro as string] = true; beds[v.ambient as string] = true;
+    }
+  });
+});
+
+describe('sound files', () => {
+  const WAV = wavHeader(10, 22050) + '\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80';
+  it('parses the cache listing and asks the terminal for it', () => {
+    expect(parseCacheList('\nfl-classic-intro.wav\t0123456789abcdef0123456789ABCDEF\nfl-x.wav\tnope\n')).toEqual({ 'fl-classic-intro.wav': '0123456789abcdef0123456789abcdef' });
+    const rt = createFakeRuntime();
+    rt.term.replies.push({ query: 'C;L;fl-*', reply: '\x1b_SyncTERM:C;L\nfl-a.wav\t00000000000000000000000000000000\n\x1b\\' });
+    expect(parseCacheList(readCacheList(rt.term, () => rt.clock.now()))).toEqual({ 'fl-a.wav': '00000000000000000000000000000000' });
+    const rt2 = createFakeRuntime();
+    expect(readCacheList(rt2.term, () => rt2.clock.now())).toBe('');
+  });
+  it('picks the view file over common, the first extension, and skips files over the cap', () => {
+    const rt = createFakeRuntime();
+    rt.sounds.files = { 'classic/intro.wav': WAV, 'classic/key.ogg': WAV, 'classic/key.wav': WAV + 'x', 'common/key.wav': WAV, 'common/found.wav': WAV, 'common/intro.wav': WAV, 'classic/loop.wav': WAV + WAV + WAV };
+    const files = filesFor(rt.sounds, 'classic', (s) => rt.hasher.hash(s), 100);
+    const roles = files.map((f) => f.role + ':' + f.name);
+    expect(roles).toEqual(['classic:fl-classic-intro.wav'.replace('classic:', 'intro:'), 'key:fl-classic-key.wav', 'found:fl-common-found.wav']);
+    expect(files[1]!.data).toBe(WAV + 'x');
+    const vault = filesFor(rt.sounds, 'vault', (s) => rt.hasher.hash(s), 100);
+    expect(vault.map((f) => f.role)).toEqual(['key', 'found']);   // no intro from common
+  });
+  it('uploads the intro at once, drips the rest, and skips what the terminal already holds', () => {
+    const rt = createFakeRuntime();
+    const p = new Player(rt.term, 'syncterm', false, () => 0.5);
+    const H = '0123456789abcdef0123456789abcdef';
+    const mk = (role: string, name: string): SoundFile => ({ role, name, data: WAV, md5: H });
+    p.setCache('fl-v-key.wav\t' + H + '\n');
+    p.prepare([mk('intro', 'fl-v-intro.wav'), mk('loop', 'fl-v-loop.wav'), mk('key', 'fl-v-key.wav')], 'full');
+    expect(rt.term.text()).toContain('C;S;fl-v-intro.wav');
+    expect(rt.term.text()).not.toContain('C;S;fl-v-loop.wav');
+    p.ambient('hum');                       // the loop file is on its way: no synthesized bed
+    expect(rt.term.text()).not.toContain('fl-bed-hum');
+    p.pump(rt.clock.now()); p.pump(rt.clock.now());
+    expect(rt.term.text()).toContain('C;S;fl-v-loop.wav');
+    expect(rt.term.text()).toContain('A;Load;S=3;fl-v-loop.wav');   // the bed starts when its file lands
+    expect(rt.term.text()).toContain('A;Queue;C=3;S=3;L');
+    rt.clock.t += 1000; p.pump(rt.clock.now());
+    expect(rt.term.text()).not.toContain('C;S;fl-v-key.wav');       // cached with the same md5
+    expect(p.hasFile('key')).toBe(true);
+    rt.term.out.length = 0;
+    p.play('key', [{ w: 'SQ', f: 440, ms: 10 }]);
+    expect(rt.term.text()).toContain('A;Load;S=4;fl-v-key.wav');
+    expect(rt.term.text()).not.toContain('Synth');
+    p.play('found', [{ w: 'SQ', f: 440, ms: 10 }]);
+    expect(rt.term.text()).toContain('Synth');                      // no file for found: the tones
+    rt.term.out.length = 0;
+    p.intro('modem');
+    expect(rt.term.text()).toContain('A;Load;S=4;fl-v-intro.wav');
+    expect(rt.term.text()).not.toContain('fl-fx-modem');
+  });
+  it('with no files the startup effect is synthesized and the bed too', () => {
+    const rt = createFakeRuntime();
+    const p = new Player(rt.term, 'syncterm', false, () => 0.5);
+    p.prepare([], 'lite');
+    p.intro('modem');
+    expect(rt.term.text()).toContain('C;S;fl-fx-modem.wav');
+    expect(rt.term.text()).toContain('A;Load;S=4;fl-fx-modem.wav');
+    p.ambient('hum');
+    expect(rt.term.text()).toContain('C;S;fl-bed-hum.wav');
+    expect(rt.term.text()).toContain('A;Queue;C=3;S=3;L');
   });
 });
 

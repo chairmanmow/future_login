@@ -4,7 +4,7 @@
  */
 import {
   Runtime, TerminalIo, Accounts, AccountInfo, Mail, Link, Store, IpState, ResetState, Clock, Rng, Logger, Board,
-  ClientInfo, Hasher, ArtSource, Tier, LinkReading,
+  ClientInfo, Hasher, ArtSource, SoundSource, Tier, LinkReading,
 } from './types';
 
 export interface ScriptedKey { at: number; key: string }
@@ -192,6 +192,12 @@ export class FakeArt implements ArtSource {
   read(path: string): string | null { return this.files[path] !== undefined ? (this.files[path] as string) : null; }
 }
 
+export class FakeSounds implements SoundSource {
+  files: { [rel: string]: string } = {};
+  list(): string[] { const out: string[] = []; for (const k in this.files) if (Object.prototype.hasOwnProperty.call(this.files, k)) out.push(k); return out; }
+  read(rel: string): string | null { return this.files[rel] !== undefined ? (this.files[rel] as string) : null; }
+}
+
 export class FakeHasher implements Hasher {
   hash(s: string): string {
     let h = 5381;
@@ -210,6 +216,7 @@ export interface FakeRuntime extends Runtime {
   log: FakeLogger;
   board: FakeBoard;
   art: FakeArt;
+  sounds: FakeSounds;
 }
 
 export function createFakeRuntime(seed?: number): FakeRuntime {
@@ -228,5 +235,6 @@ export function createFakeRuntime(seed?: number): FakeRuntime {
     client: client,
     hasher: new FakeHasher(),
     art: new FakeArt(),
+    sounds: new FakeSounds(),
   };
 }

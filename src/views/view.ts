@@ -6,6 +6,7 @@ import { Grid } from '../render/grid';
 import { LoginCore, CoreEvent } from '../core/login';
 import { Tier, ColorDepth, Runtime } from '../runtime/types';
 import { Tone, AmbientKind } from '../audio/apc';
+import { FxKind } from '../audio/fx';
 
 export interface PanelSkin {
   /** Border and body colors. bg must be a palette index 0..7. */
@@ -37,6 +38,7 @@ export interface ViewContext {
 
 export type SoundSpec = Tone[];
 export type AmbientSpec = AmbientKind;
+export type IntroSpec = FxKind;
 
 export interface DepthSpec {
   /** Bands near to far. Index 0 is the glass and must be the chrome's band. */
@@ -61,7 +63,9 @@ export interface View {
   transitionOut?(g: Grid, t: number, ctx: ViewContext): boolean;
   /** Synth tones per core event; events not listed use the default table. */
   sounds?: { [e: string]: SoundSpec };
-  /** An ambient bed looped under the view on the full tier. */
+  /** The startup effect: sounds/<id>/intro.* when present, else this synthesized sketch. */
+  intro?: IntroSpec;
+  /** The bed looped under the view: sounds/<id>/loop.* when present, else this synthesized one. */
   ambient?: AmbientSpec;
   depth?: DepthSpec;
 }

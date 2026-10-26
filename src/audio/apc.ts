@@ -10,6 +10,7 @@
  *   APC SyncTERM:A;Flush;C=<ch> ST
  *   APC SyncTERM:A;Volume;C=<ch>;V=<0..100> ST
  *   APC SyncTERM:A;Update;C=<ch> ST         one-shot drain notify: CSI = 7 ; <ch> ; 0 n
+ *   APC SyncTERM:C;L;<glob> ST              -> APC SyncTERM:C;L <name TAB md5 lines> ST
  */
 const APC = '\x1b_SyncTERM:';
 const ST = '\x1b\\';
@@ -19,11 +20,15 @@ export const AMBIENT_CHANNEL = 3;
 export const FX_SLOT = 2;
 export const AMBIENT_SLOT = 3;
 export const PROBE_SLOT = 0;
+/** Sound files play from here; Queue empties the slot, so every play re-Loads from the cache. */
+export const FILE_SLOT = 4;
 
 export type Wave = 'SQ' | 'SIN' | 'SAW' | 'SILENCE';
 export interface Tone { w: Wave; f: number; ms: number }
 
 export function apcFeatureQuery(): string { return APC + 'Q;libsndfile' + ST; }
+/** List the cache: the reply is APC SyncTERM:C;L then name TAB md5 lines, ST. */
+export function apcCacheList(glob: string): string { return APC + 'C;L;' + glob + ST; }
 export function apcStore(name: string, base64: string): string { return APC + 'C;S;' + name + ';' + base64 + ST; }
 export function apcLoad(slot: number, name: string): string { return APC + 'A;Load;S=' + slot + ';' + name + ST; }
 export function apcSynth(slot: number, t: Tone): string { return APC + 'A;Synth;S=' + slot + ';W=' + t.w + ';F=' + Math.round(t.f) + ';T=' + Math.round(t.ms) + ST; }
@@ -48,42 +53,9 @@ export function wavHeader(dataBytes: number, rate: number): string {
   return 'RIFF' + u32(36 + dataBytes) + 'WAVE' + 'fmt ' + u32(16) + u16(1) + u16(1) + u32(rate) + u32(rate) + u16(1) + u16(8) + 'data' + u32(dataBytes);
 }
 
-export const AMBIENT_RATE = 11025;
-
-export type AmbientKind = 'rain' | 'hiss' | 'water' | 'none';
-
-/**
- * A short loop of shaped noise, 8-bit mono. Rain: filtered noise with sparse
- * droplet ticks. Hiss: quiet broadband noise. Water: slow, low-passed swell.
- */
-export function ambientWav(kind: AmbientKind, seconds: number, rng: () => number): string {
-  const n = Math.floor(AMBIENT_RATE * seconds);
-  let out = '';
-  let lp = 0, lp2 = 0;
-  for (let i = 0; i < n; i++) {
-    const white = rng() * 2 - 1;
-    let v = 0;
-    if (kind === 'rain') {
-      lp += (white - lp) * 0.25;
-      v = lp * 0.5;
-      if (rng() < 0.004) v += (rng() - 0.5) * 1.2;
-    } else if (kind === 'hiss') {
-      lp += (white - lp) * 0.6;
-      v = lp * 0.25;
-    } else {
-      lp += (white - lp) * 0.04; lp2 += (lp - lp2) * 0.02;
-      const swell = 0.6 + 0.4 * Math.sin(i / AMBIENT_RATE * Math.PI * 2 * 0.3);
-      v = lp2 * 6 * swell;
-    }
-    // fade the loop ends so the seam does not click
-    const edge = Math.min(i, n - 1 - i);
-    if (edge < 400) v *= edge / 400;
-    let s = Math.round(128 + v * 100);
-    s = s < 0 ? 0 : s > 255 ? 255 : s;
-    out += String.fromCharCode(s);
-  }
-  return wavHeader(out.length, AMBIENT_RATE) + out;
-}
+export { ambientWav, AMBIENT_RATE, AMBIENT_KINDS } from './ambient';
+export type { AmbientKind } from './ambient';
+import { AMBIENT_RATE } from './ambient';
 
 /** 60 ms of silence: the probe clip for sinks that do not answer the feature query. */
 export function silentWav(): string {

@@ -17,6 +17,8 @@ interface Fly { x: number; y: number; vx: number; vy: number; ph: number }
 export class ClassicView implements View {
   id = 'classic';
   name = 'Classic';
+  intro = 'modem' as const;
+  ambient = 'hum' as const;
   weight = 1;
   tiers: ('full' | 'lite' | 'static')[] = ['full', 'lite', 'static'];
   minSize = { cols: 80, rows: 24 };

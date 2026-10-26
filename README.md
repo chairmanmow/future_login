@@ -31,6 +31,11 @@ calls look the same.
   re-probed, and views center themselves on bigger terminals; sound plays
   through the terminal's APC audio when it answers the probe; on the 3dBBS
   client the views separate into depth layers.
+- Sound per view: a startup effect once the art melts away (a modem
+  handshake for Classic, a vault door for Vault...) and a bed that loops
+  under the view. Real recordings go in `sounds/<view>/` (see the README
+  there) and are cached in the terminal across calls; a view with no file
+  plays a synthesized sketch of the same sound.
 - No bright backgrounds, ever. Art that uses them is converted on load.
 
 ## Layout

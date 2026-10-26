@@ -15,6 +15,8 @@ interface Tag { n: string; ph: number; sp: number; me?: boolean; base?: number }
 export class OrbitView extends ComposedView {
   id = 'orbit';
   name = 'Orbit';
+  override intro = 'launch' as const;
+  override ambient = 'space' as const;
   weight = 1;
   tiers: Tier[] = ['full', 'lite'];
   skin: PanelSkin = { fg: 5, bg: 0, title: 13, hiFg: 15, hiBg: 5, barFg: 11 };

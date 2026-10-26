@@ -15,6 +15,8 @@ const STEEL_HI = rgb(120, 126, 140), STEEL_LO = rgb(28, 30, 38);
 export class VaultView extends ComposedView {
   id = 'vault';
   name = 'Vault';
+  override intro = 'vaultdoor' as const;
+  override ambient = 'vault' as const;
   weight = 1;
   tiers: Tier[] = ['full', 'lite', 'static'];
   skin: PanelSkin = { fg: 14, bg: 0, title: 14, hiFg: 0, hiBg: 6, barFg: 7, dbl: true };

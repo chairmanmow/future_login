@@ -10,7 +10,7 @@ import { parseArt, Art } from './render/art';
 import { probeSize } from './probe/size';
 import { probeColorDepth, ProbeResult } from './probe/termprobe';
 import { probe3d, may3dbbs, supportsTextLayers, depthTableWire, defineTextLayerSeq, selectTextLayerSeq, Version3d } from './probe/depth3d';
-import { Player, detectSink } from './audio/player';
+import { Player, detectSink, readCacheList, filesFor, FILE_CAP } from './audio/player';
 import { DEFAULT_SOUNDS } from './audio/apc';
 import { LoginCore, Handoff, CoreEvent } from './core/login';
 import { View, ViewContext, Size, CHROME_ROWS } from './views/view';
@@ -126,6 +126,8 @@ export class Session {
       this.player = new Player(this.rt.term, kind, !!st.muted, () => this.rt.rng.next());
       this.rt.log.info('audio ' + kind);
       if (kind === 'none') return;
+      // what the terminal still holds from an earlier call; files it has are not sent again
+      this.player.setCache(readCacheList(this.rt.term, this.clockNow));
       const self = this;
       this.core.audio = {
         supported: function (): boolean { return !!self.player && self.player.supported(); },
@@ -156,12 +158,27 @@ export class Session {
   private playFor(e: string): void {
     if (!this.player) return;
     const own = this.view.sounds ? this.view.sounds[e] : undefined;
-    this.player.play(own || DEFAULT_SOUNDS[e]);
+    this.player.play(e, own || DEFAULT_SOUNDS[e]);
+  }
+
+  /** Stage the view's sound files (intro now, the rest dripped) and start its bed. */
+  private soundsFor(): void {
+    if (!this.player || !this.player.supported()) return;
+    const cap = FILE_CAP[this.tier] || 0;
+    const files = cap > 0 ? filesFor(this.rt.sounds, this.view.id, (s) => this.rt.hasher.hash(s), cap) : [];
+    this.player.prepare(files, this.tier);
+    this.ambientFor();
   }
 
   private ambientFor(): void {
     if (!this.player) return;
-    this.player.ambient(this.tier === 'full' && this.view.ambient ? this.view.ambient : 'none');
+    this.player.ambient(this.tier !== 'static' && this.view.ambient ? this.view.ambient : 'none');
+  }
+
+  /** The view is on screen: its startup effect. */
+  private introFor(): void {
+    if (!this.player || this.tier === 'static') return;
+    this.player.intro(this.view.intro);
   }
 
   now(): number { return (this.rt.clock.now() - this.start) / 1000; }
@@ -233,7 +250,7 @@ export class Session {
     this.view.reset(this.ctx);
     const self = this;
     this.core.on(function (e: CoreEvent) { self.view.onEvent(e, self.ctx); self.playFor(e); });
-    this.ambientFor();
+    this.soundsFor();
   }
 
   /** Switch views live (sysop test key); the core carries on. */
@@ -247,7 +264,8 @@ export class Session {
     this.ctx = this.makeCtx();
     this.view.reset(this.ctx);
     this.writer.invalidate();
-    this.ambientFor();
+    this.soundsFor();
+    this.introFor();
     this.core.dirty = true;
   }
 
@@ -344,7 +362,7 @@ export class Session {
 
   private drawMelt(g: Grid): void {
     const art = this.artGrid as Grid, age = this.now() - this.meltAt;
-    if (age > MELT_SECONDS) { this.melting = false; this.artGrid = null; this.core.wake(); return; }
+    if (age > MELT_SECONDS) { this.melting = false; this.artGrid = null; this.core.wake(); this.introFor(); return; }
     for (let x = 0; x < this.size.cols; x++) {
       const a = Math.max(0, age - (this.meltDelay[x] as number)), off = Math.floor(a * a * 70);
       for (let y = this.size.rows - 1; y >= 0; y--) {
@@ -417,6 +435,7 @@ export class Session {
     this.recedeArt();
     this.startMelt();
     core.wake();
+    if (!this.melting) this.introFor();
     this.writer.reset();
     this.draw();
     const interval = frameIntervalMs(this.tier);
@@ -437,6 +456,7 @@ export class Session {
         }
       }
       core.tick();
+      if (this.player) this.player.pump(this.rt.clock.now());
       if (core.mode === 'success' && core.modeAge() * 1000 >= cfg.successHoldMs) core.finish(core.handoff || 'logon');
       const t = this.now();
       const due = interval ? (t - this.lastFrame) * 1000 >= interval : false;

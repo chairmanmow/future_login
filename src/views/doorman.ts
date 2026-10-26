@@ -19,6 +19,8 @@ const SUIT = rgb(30, 44, 92), LAPEL = rgb(52, 70, 128);
 export class DoormanView extends ComposedView {
   id = 'doorman';
   name = 'Doorman';
+  override intro = 'door' as const;
+  override ambient = 'street' as const;
   weight = 1;
   tiers: Tier[] = ['full', 'lite', 'static'];
   skin: PanelSkin = { fg: 15, bg: 1, title: 14, hiFg: 15, hiBg: 5, barFg: 15 };

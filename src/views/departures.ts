@@ -47,6 +47,8 @@ interface Row { t: Flap; d: Flap; g: Flap; m: Flap; alt: number; remarks: string
 export class DeparturesView extends ComposedView {
   id = 'departures';
   name = 'Departures';
+  override intro = 'flapboard' as const;
+  override ambient = 'hall' as const;
   weight = 1;
   tiers: Tier[] = ['full', 'lite', 'static'];
   skin: PanelSkin = { fg: 14, bg: 0, title: 14, hiFg: 0, hiBg: 3, barFg: 14, dbl: true, upper: true };

@@ -18,6 +18,8 @@ export interface AppConfig {
   tier: Tier | null;
   color: ColorDepth | null;
   sound: boolean;
+  /** Directory of sound files; blank = sounds/ beside the module. */
+  soundDir: string;
   depth3d: boolean;
   host: string;
   webUrl: string;
@@ -39,6 +41,7 @@ export function defaultConfig(): AppConfig {
     tier: null,
     color: null,
     sound: true,
+    soundDir: '',
     depth3d: true,
     host: '',
     webUrl: '',
@@ -105,6 +108,7 @@ export function configFromIni(raw: string): AppConfig {
   const color = s['color'];
   cfg.color = color === 'true' || color === '256' || color === '16' ? color : null;
   cfg.sound = onOff(s['sound'], true);
+  cfg.soundDir = s['sound_dir'] || '';
   cfg.depth3d = onOff(s['depth3d'], true) && onOff(s['scene3d.text_depth'], true);
   cfg.depthSpread = Math.max(0.5, Math.min(8, num(s['scene3d.text_depth_spread'], 3)));
   cfg.host = s['host'] || '';

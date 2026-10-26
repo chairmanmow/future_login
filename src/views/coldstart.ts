@@ -16,6 +16,8 @@ interface Line { text: string; kind: number }
 export class ColdStartView extends ComposedView {
   id = 'coldstart';
   name = 'Cold Start';
+  override intro = 'post' as const;
+  override ambient = 'fans' as const;
   weight = 1.3;
   tiers: Tier[] = ['full', 'lite', 'static'];
   skin: PanelSkin = { fg: 2, bg: 0, title: 10, hiFg: 0, hiBg: 2, barFg: 2 };

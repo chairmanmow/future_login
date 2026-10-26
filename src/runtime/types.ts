@@ -143,8 +143,16 @@ export interface ArtSource {
   read(path: string): string | null;
 }
 
+/** Sound files under sounds/: paths relative to it, like 'classic/intro.wav'. */
+export interface SoundSource {
+  list(): string[];
+  /** Raw bytes of one file, or null. */
+  read(rel: string): string | null;
+}
+
 export interface Runtime {
   art: ArtSource;
+  sounds: SoundSource;
   term: TerminalIo;
   accounts: Accounts;
   mail: Mail;

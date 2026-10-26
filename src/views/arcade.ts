@@ -15,6 +15,8 @@ const RANKS = ['1ST', '2ND', '3RD', '4TH', '5TH', '6TH', '7TH', '8TH'];
 export class ArcadeView extends ComposedView {
   id = 'arcade';
   name = 'High Score';
+  override intro = 'coin' as const;
+  override ambient = 'arcade' as const;
   weight = 1;
   tiers: Tier[] = ['full', 'lite', 'static'];
   skin: PanelSkin = { fg: 12, bg: 0, title: 14, hiFg: 15, hiBg: 4, barFg: 11, upper: true };

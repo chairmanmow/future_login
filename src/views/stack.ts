@@ -18,6 +18,8 @@ interface Clear { kind: string; at: number; text: string }
 export class StackView extends ComposedView {
   id = 'stack';
   name = 'Stack';
+  override intro = 'rackpower' as const;
+  override ambient = 'machine' as const;
   weight = 1;
   tiers: Tier[] = ['full', 'lite', 'static'];
   skin: PanelSkin = { fg: 9, bg: 0, title: 11, hiFg: 15, hiBg: 1, barFg: 9, dbl: true };
