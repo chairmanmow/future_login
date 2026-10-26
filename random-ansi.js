@@ -47,6 +47,8 @@ function RandomAnsi(cb) {
         if (idx < 0 || idx >= files.length) { l('Index OOB correction idx=' + idx + ' len=' + files.length); idx = 0; }
         target = files[idx]; l('Picked index=' + idx + ' path=' + target);
     }
+    // Tell the login screen how much art it is queued behind (its first lag probe turns that into a bandwidth estimate)
+    try { js.global.__futureLoginArtBytes = 0; if (target) { var tf = new File(target); if (tf.open('rb')) { js.global.__futureLoginArtBytes = tf.length; tf.close(); } } } catch (e) { }
 
     console.clear();
     // Globally force iCE (bright background) mode and disable legacy blink if supported

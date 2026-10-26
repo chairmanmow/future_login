@@ -1565,11 +1565,29 @@ function AnimationManager(frame, opts){
 	this.prevName = null;
 	this.fps = Math.max(1, this.opts.fps || 8);
 	this._ownedFrames=[]; // frames created by animations (child frames) to close on dispose
+	this.allowed=null; // optional whitelist of animation names (see _candidates)
 	// Internal timers removed; external owner drives switching & rendering.
 }
 AnimationManager.prototype.add = function(name, ctor){ this.animations[name]=ctor; this.order.push(name); };
+// Names the owner currently allows (null = all registered). Set by the login
+// screen's lite tier so a slow link only ever gets the cheap effects.
+AnimationManager.prototype._candidates = function(){
+	if(this.allowed && this.allowed.length){
+		var self=this;
+		var list=this.allowed.filter(function(n){ return !!self.animations[n]; });
+		if(list.length) return list;
+	}
+	return this.order;
+};
 AnimationManager.prototype._pickNext = function(){
 	if(!this.order.length) return null;
+	if(this.allowed && this.allowed.length){
+		var pool=this._candidates();
+		if(pool.length===1) return pool[0];
+		var p=null, t=0;
+		do { p=pool[rand(0,pool.length-1)]; t++; } while(p===this.prevName && t<10);
+		return p;
+	}
 	// If explicit sequence provided and not in random mode
 	if(!this.opts.random && this.opts.sequence && this.opts.sequence.length){
 		if(this._seqIndex===undefined) this._seqIndex=0;

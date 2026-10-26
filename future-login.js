@@ -121,6 +121,23 @@ console.autoterm |= USER_MOUSE;
     if (opts.transparent_menu === undefined) opts.transparent_menu = true; // allow menu to overlay animation
     if (opts.disable_animations === undefined) opts.disable_animations = false; // test aid: set true to skip animations
     if (opts.header_gradient === undefined) opts.header_gradient = true;
+    // Output budget. Every number below was measured with tools/linkprobe.py; see tools/README.md.
+    if (!/^(scroll|shine|static)$/.test(String(opts.header_mode || ''))) opts.header_mode = 'scroll';
+    if (!(opts.header_fps > 0)) opts.header_fps = 8;
+    if (opts.link_probe === undefined) opts.link_probe = true;      // measure terminal round trip and adapt
+    if (!(opts.link_probe_interval > 0)) opts.link_probe_interval = 10; // seconds between probes while idle
+    if (!(opts.lag_lite_ms > 0)) opts.lag_lite_ms = 250;            // round trip at/above this: lite tier
+    if (!(opts.lag_slow_ms > 0)) opts.lag_slow_ms = 800;            // round trip at/above this: static tier
+    if (!/^(full|lite|static)$/.test(String(opts.link_tier || ''))) opts.link_tier = 'auto';
+    if (!(opts.link_full_kbps > 0)) opts.link_full_kbps = 20;          // first-probe bandwidth estimate at/above this: full
+    if (!(opts.link_lite_kbps > 0)) opts.link_lite_kbps = 2.5;         // at/above this: lite (56k and 33.6k land here); below: static
+    if (!opts.animations) opts.animations = {};
+    if (opts.animations.idle_only === undefined) opts.animations.idle_only = true;
+    if (!(opts.animations.idle_grace_ms > 0)) opts.animations.idle_grace_ms = 600;
+    if (!(opts.animations.lite_fps > 0)) opts.animations.lite_fps = 2;
+    if (!opts.animations.lite_sequence) opts.animations.lite_sequence = 'starfield,fireflies';
+    if (!/^(scroll|shine|static)$/.test(String(opts.animations.lite_header || ''))) opts.animations.lite_header = 'shine';
+    if (!(opts.animations.lite_header_fps > 0)) opts.animations.lite_header_fps = 4;
 
     // Adjust inactivity (mirrors logic in stock login)
     try {
@@ -253,7 +270,9 @@ console.autoterm |= USER_MOUSE;
         this._lastMenuDraw = 0;
         this._lastStatusShown = null; // null sentinel ensures first _updateState() triggers draw if needed
         // Input handling parameters
-        this.inputPollMs = (opts.input_poll_ms && opts.input_poll_ms > 0) ? opts.input_poll_ms : 5; // mswait between loop iterations
+        // How long each loop iteration waits for a key. inkey() returns the moment a key arrives,
+        // so this bounds the loop rate without adding key latency. 50 ms = 20 iterations/s.
+        this.inputPollMs = (opts.input_poll_ms && opts.input_poll_ms > 0) ? opts.input_poll_ms : 50;
         // Enhanced menu metadata
 
         this.menuIndex = 0;
@@ -277,10 +296,17 @@ console.autoterm |= USER_MOUSE;
         // Header gradient animation state
         this._headerText = system.name;
         this._headerGradOffset = 0;
-        this._lastHeaderGradTick = 0;
-        this._headerGradFps = 8.1; // target frames per second for header gradient
         // Track last prompt drawn length to allow minimal erase without painting background
         this._lastPromptLength = 0;
+        // Link tier state (see "Link tiers" below)
+        this._lastKeyAt = Date.now();
+        this.tier = null;
+        this._tierForced = opts.link_tier !== 'auto' ? opts.link_tier : null;
+        this._headerMode = 'static';
+        this._headerShinePos = 0;
+        this._probe = { lags: [], timeouts: 0, goodStreak: 0, disabled: false, ceiling: 'full', ceilingUntil: 0 };
+        this._initTimer();
+        this._applyTier(this._tierForced || 'full', this._tierForced ? 'forced by config' : 'start');
     };
 
     // --- Input Helpers ------------------------------------------------------
@@ -288,11 +314,9 @@ console.autoterm |= USER_MOUSE;
     // 'UP','DOWN','LEFT','RIGHT','ESC','ENTER','CHAR:<c>' or null
     FutureLogin.prototype._readKeyboardInput = function () {
         try {
-            if (this.animMgr == null) return;
-            var fastest = this.animMgr.fps > this._headerGradFps ? this.animMgr.fps : this._headerGradFps;
-            var faster = fastest - (0.1 * fastest)
-            var k = console.inkey(K_NOECHO | K_NOSPIN, faster);
+            var k = console.inkey(K_NOECHO | K_NOSPIN, this.inputPollMs);
             if (!k) return;
+            this._lastKeyAt = Date.now();
             if (!this.promptMode) {
                 this.promptFrame.cycle();
                 this._applyMenuInput(k);
@@ -491,6 +515,21 @@ console.autoterm |= USER_MOUSE;
     };
 
     FutureLogin.prototype._finishPrompt = function (result) {
+        if (result === null) {
+            // Escape: abandon the prompt and return to the menu (previously fell through and
+            // submitted the empty buffer, which at the password prompt counted as a failed try).
+            this.promptBuffer = '';
+            this.promptLabel = '';
+            this._email = null;
+            this._user = null;
+            this.promptMode = false;
+            try { this.promptFrame.clear(); this.promptFrame.cycle(); } catch (e) { }
+            this.state = STATE.MENU;
+            this._showMessage('', UI.STATUS_FG);
+            this._updateState();
+            this._bringFgFramesToTop();
+            return;
+        }
         switch (this.state) {
             case STATE.USERNAME:
                 var userNum = this._userExists(this.promptBuffer);
@@ -686,6 +725,7 @@ console.autoterm |= USER_MOUSE;
             }
             this.canvasFrame = new Frame(1, 1, this.rootFrame.width, this.rootFrame.height, BG_BLACK | LIGHTGRAY, this.rootFrame);
             this.canvasFrame.open();
+            this._pinCanvasAttr();
 
             desiredContentW = opts.menu_width && opts.menu_width > 10 ? opts.menu_width : 66;
             hostW = Math.min(this.rootFrame.width - hostX - hostMarginRight + 1, desiredContentW + 4);
@@ -716,15 +756,42 @@ console.autoterm |= USER_MOUSE;
         this._renderMenu();
     };
 
+    // --- Header ---------------------------------------------------------------
+    // frame.js only sends cells whose glyph or colour changed, so a header tick
+    // costs what it touches:
+    //   scroll  every cell changes colour each tick (16 cells, ~7 bytes each)
+    //   shine   static gradient, one bright cell sweeps across (2 cells a tick,
+    //           nothing at all while it rests between sweeps)
+    //   static  painted once, then silent
+    FutureLogin.prototype._headerCells = function () {
+        var t = this._headerText || 'Future Login Menu';
+        if (this.headerFrame && t.length > this.headerFrame.width) t = t.substr(0, this.headerFrame.width);
+        return t;
+    };
+
+    FutureLogin.prototype._paintHeader = function (offset, shineAt) {
+        if (!this.headerFrame) return;
+        var text = this._headerCells();
+        if (!text) return;
+        var plen = HEADER_GRADIENT.length;
+        try {
+            this.headerFrame.gotoxy(1, 1);
+            for (var i = 0; i < text.length; i++) {
+                var color = opts.header_gradient ? HEADER_GRADIENT[(offset + i) % plen] : UI.HEADER_FG;
+                if (i === shineAt) color = WHITE;
+                this.headerFrame.attr = BG_BLACK | color;
+                this.headerFrame.putmsg(text.charAt(i));
+            }
+            this.headerFrame.cycle();
+        } catch (e) { }
+    };
+
     FutureLogin.prototype._renderHeader = function () {
         if (!this.headerFrame) return;
         try { this.headerFrame.clear(); } catch (e) { }
-        var t = this._headerText || 'Future Login Menu';
-        if (t.length > this.headerFrame.width) t = t.substr(0, this.headerFrame.width);
-        this.headerFrame.gotoxy(1, 1); this.headerFrame.attr = BG_BLACK | UI.HEADER_FG; this.headerFrame.putmsg('\x01n\x01h' + t); this.headerFrame.cycle();
+        this._paintHeader(this._headerGradOffset, -1);
         if (this.headerSepFrame) {
             try { this.headerSepFrame.clear(); } catch (e) { }
-            // draw a subtle separator line (can be blank if animations desired behind)
             var sep = '';
             if (!opts.transparent_menu) { sep = Array(this.headerSepFrame.width + 1).join('-'); }
             else { sep = Array(this.headerSepFrame.width + 1).join(' '); }
@@ -732,29 +799,187 @@ console.autoterm |= USER_MOUSE;
         }
     };
 
-    // Animate header gradient (lightweight). Each tick shifts palette offset and redraws with per-char color.
-    FutureLogin.prototype._animateHeaderGradient = function () {
-        // if(!opts.header_gradient) return;
-        // // Throttle by fps
-        // var now = system.timer;
-        // var minDelta = 1/this._headerGradFps;
-        // if((now - this._lastHeaderGradTick) < minDelta) return;
-        // this._lastHeaderGradTick = now;
-        if (!this.headerFrame) return;
-        var text = this._headerText;
-        if (!text) return;
-        if (text.length > this.headerFrame.width) text = text.substr(0, this.headerFrame.width);
-        var off = this._headerGradOffset++;
-        var plen = HEADER_GRADIENT.length;
-        try {
-            this.headerFrame.gotoxy(1, 1);
-            for (var i = 0; i < text.length; i++) {
-                var color = HEADER_GRADIENT[(off + i) % plen];
-                this.headerFrame.attr = BG_BLACK | color;
-                this.headerFrame.putmsg(text.charAt(i));
+    FutureLogin.prototype._headerTick = function () {
+        if (!this.headerFrame || this._headerMode === 'static') return;
+        if (this._animationsPaused()) return;
+        if (this._headerMode === 'shine') {
+            var len = this._headerCells().length;
+            this._headerShinePos = (this._headerShinePos + 1) % (len * 2);
+            this._paintHeader(this._headerGradOffset, this._headerShinePos < len ? this._headerShinePos : -1);
+            return;
+        }
+        this._headerGradOffset++;
+        this._paintHeader(this._headerGradOffset, -1);
+    };
+
+    // --- Link tiers -----------------------------------------------------------
+    // The server cannot see a slow link in its own buffers: the backlog sits in
+    // the client's receive window, so our send queue stays near empty while the
+    // user falls seconds behind (measured 2026-10-10 with a 5.6 KB/s reader:
+    // send queue under 600 bytes the whole time). What can be measured is the
+    // round trip of a cursor-position query, because the terminal only answers
+    // once it has drawn everything queued ahead of the query. That is the lag
+    // the user actually experiences, and it picks the tier:
+    //   full    configured animation and header
+    //   lite    cheap animation set at lite_fps, header in lite_header mode
+    //   static  canvas frozen as drawn, header silent: zero bytes while idle
+    var TIER_RANK = { full: 0, lite: 1, static: 2 };
+    // Bytes the frame draw puts on the wire before the first probe (measured from captures, 2026-10-10).
+    var INITIAL_DRAW_BYTES = 2800;
+
+    FutureLogin.prototype._userIdleMs = function () { return Date.now() - this._lastKeyAt; };
+
+    FutureLogin.prototype._animationsPaused = function () {
+        if (this.tier === 'static') return true;
+        if (opts.animations.idle_only && this._userIdleMs() < opts.animations.idle_grace_ms) return true;
+        return false;
+    };
+
+    FutureLogin.prototype._animTick = function () {
+        if (!this.animMgr || this._animationsPaused()) return;
+        try { this.animMgr.tick(); } catch (e) { }
+    };
+
+    FutureLogin.prototype._animSwitch = function () {
+        if (!this.animMgr || this.tier === 'static') return;
+        try { this.animMgr.start(); } catch (e) { }
+        this._bringFgFramesToTop();
+    };
+
+    FutureLogin.prototype._initTimer = function () {
+        try { if (typeof Timer === 'undefined') load('event-timer.js'); } catch (e) { }
+        if (typeof Timer !== 'function') { try { log(LOG_ERR, 'future-login: event-timer.js unavailable, animations off'); } catch (e) { } return; }
+        var self = this;
+        this._timer = new Timer();
+        if (this.animMgr) {
+            this._animFrameEvent = this._timer.addEvent(Math.max(1, Math.floor(1000 / this.animMgr.fps)), true, function () { self._animTick(); }, [], this);
+            if (this.animMgr.interval > 0)
+                this._animSwitchEvent = this._timer.addEvent(this.animMgr.interval * 1000, true, function () { self._animSwitch(); }, [], this);
+        }
+        this._headerEvent = this._timer.addEvent(Math.max(20, Math.floor(1000 / opts.header_fps)), true, function () { self._headerTick(); }, [], this);
+        if (opts.link_probe && !this._tierForced)
+            this._probeEvent = this._timer.addEvent(opts.link_probe_interval * 1000, true, function () { self._probeLink(false); }, [], this);
+    };
+
+    // Swap animations.lite.<name> values into (or back out of) the manager's effect options.
+    FutureLogin.prototype._setLiteOverrides = function (on) {
+        var m = this.animMgr; if (!m) return;
+        var a = opts.animations;
+        if (on) {
+            if (!this._liteSaved) {
+                this._liteSaved = {};
+                for (var k in a) {
+                    if (!Object.prototype.hasOwnProperty.call(a, k) || k.indexOf('lite.') !== 0) continue;
+                    var name = k.substr(5);
+                    this._liteSaved[name] = Object.prototype.hasOwnProperty.call(m.opts, name) ? m.opts[name] : undefined;
+                    m.opts[name] = a[k];
+                }
             }
-            this.headerFrame.cycle();
-        } catch (e) { }
+        } else if (this._liteSaved) {
+            for (var n in this._liteSaved) {
+                if (!Object.prototype.hasOwnProperty.call(this._liteSaved, n)) continue;
+                if (this._liteSaved[n] === undefined) delete m.opts[n]; else m.opts[n] = this._liteSaved[n];
+            }
+            this._liteSaved = null;
+        }
+    };
+
+    FutureLogin.prototype._applyTier = function (tier, why) {
+        if (!TIER_RANK.hasOwnProperty(tier) || tier === this.tier) return;
+        var self = this;
+        var prev = this.tier;
+        var a = opts.animations;
+        var headerFps = opts.header_fps;
+        this.tier = tier;
+        if (tier === 'full') {
+            this._headerMode = opts.header_mode;
+            if (this.animMgr) {
+                this.animMgr.allowed = null;
+                if (this._animFrameEvent) this._animFrameEvent.interval = Math.max(1, Math.floor(1000 / this.animMgr.fps));
+                if (prev === 'lite') { this._setLiteOverrides(false); try { this.animMgr.start(); } catch (e) { } this._bringFgFramesToTop(); }
+            }
+        } else if (tier === 'lite') {
+            this._headerMode = a.lite_header;
+            headerFps = a.lite_header_fps;
+            if (this.animMgr) {
+                var allowed = parseAnimationNameList(a.lite_sequence).filter(function (n) { return !!self.animMgr.animations[n]; });
+                this.animMgr.allowed = allowed.length ? allowed : null;
+                if (this._animFrameEvent) this._animFrameEvent.interval = Math.max(1, Math.floor(1000 / a.lite_fps));
+                // animations.lite.<option> overrides the effect option of the same name while in this tier
+                // (e.g. lite.star_count = 12), so the cheap set can be the same effects with fewer cells.
+                this._setLiteOverrides(true);
+                // Re-init even if the current effect is allowed: the overrides only take hold at init.
+                try { this.animMgr.start(allowed.indexOf(this.animMgr.prevName) >= 0 ? this.animMgr.prevName : undefined); } catch (e) { }
+                this._bringFgFramesToTop();
+            }
+        } else {
+            this._headerMode = 'static';
+        }
+        if (this._headerEvent) this._headerEvent.interval = Math.max(20, Math.floor(1000 / headerFps));
+        try { log(prev ? LOG_INFO : LOG_DEBUG, 'future-login link tier ' + (prev || 'none') + ' -> ' + tier + (why ? ' (' + why + ')' : '')); } catch (e) { }
+    };
+
+    // One blocking cursor-position round trip. The core (ansi_getxy) gives up
+    // after 5 s and hands any other keys it swallowed back to the input queue,
+    // and a reply that arrives later is parsed by the core as a cursor report
+    // and dropped, so it can never surface as an Escape keypress here.
+    FutureLogin.prototype._probeLink = function (initial) {
+        var p = this._probe;
+        if (!opts.link_probe || p.disabled || this._tierForced) return;
+        if (!(console.autoterm & USER_ANSI)) { p.disabled = true; return; } // never answered an escape query at connect
+        if (!initial && this._userIdleMs() < 2000) return;                 // a typing user never waits on a probe
+        var t0 = Date.now();
+        var pos = null;
+        try { pos = console.getxy(); } catch (e) { pos = null; }
+        var lag = Date.now() - t0;
+        if (!pos) {
+            // Either a link more than 5 s behind or a terminal that ignores the query:
+            // stop animating; after a second miss stop asking.
+            p.timeouts++; p.goodStreak = 0;
+            this._applyTier('static', 'cursor query unanswered after ' + lag + ' ms');
+            if (p.timeouts >= 2) p.disabled = true;
+            return;
+        }
+        p.lags.push(lag); if (p.lags.length > 8) p.lags.shift();
+        var now = Date.now();
+        if (initial) {
+            // Nothing of ours has been consumed yet, so everything sent since connect (the
+            // random ANSI plus the frame draw) is queued ahead of this query. Reply time over
+            // that byte count is a bandwidth estimate, which is what should pick the opening
+            // tier: a 56k caller is 2-3 s behind here, but can afford the lite tier.
+            var queued = (js.global.__futureLoginArtBytes || 0) + INITIAL_DRAW_BYTES;
+            var kbps = queued / Math.max(lag, 1);       // bytes per ms == KB/s
+            var open = kbps >= opts.link_full_kbps ? 'full' : kbps >= opts.link_lite_kbps ? 'lite' : 'static';
+            p.ceiling = open;
+            p.ceilingUntil = now + 120000;
+            this._applyTier(open, 'first probe: ' + queued + ' bytes drained in ' + lag + ' ms, ~' + kbps.toFixed(1) + ' KB/s');
+            if (this.debug) { try { log(LOG_DEBUG, 'future-login link lag ' + lag + ' ms, tier ' + this.tier); } catch (e) { } }
+            return;
+        }
+        if (lag >= opts.lag_lite_ms) {
+            // Always land at least one tier below the one that produced this lag, and hold
+            // that as a ceiling for a while: lite is cheap enough that its idle lag always
+            // looks fine, so without the ceiling the probe would climb back up and flood the
+            // link again every few readings.
+            var target = lag >= opts.lag_slow_ms ? 'static' : 'lite';
+            if (TIER_RANK[target] <= TIER_RANK[this.tier]) target = this.tier === 'full' ? 'lite' : 'static';
+            p.ceiling = target;
+            p.ceilingUntil = now + 120000;
+            p.goodStreak = 0;
+            this._applyTier(target, 'lag ' + lag + ' ms');
+        } else {
+            p.goodStreak++;
+            if (now > p.ceilingUntil) p.ceiling = 'full';
+            // Step up one tier at a time, only on a repeated good reading, never above the ceiling.
+            if (initial || p.goodStreak >= 2) {
+                var up = this.tier === 'static' ? 'lite' : 'full';
+                if (TIER_RANK[up] >= TIER_RANK[p.ceiling]) {
+                    this._applyTier(up, 'lag ' + lag + ' ms');
+                    p.goodStreak = 0;
+                }
+            }
+        }
+        if (this.debug) { try { log(LOG_DEBUG, 'future-login link lag ' + lag + ' ms, tier ' + this.tier); } catch (e) { } }
     };
 
     FutureLogin.prototype._initAnimations = function () {
@@ -816,28 +1041,41 @@ console.autoterm |= USER_MOUSE;
                 manager._seqIndex = 1;
             }
             this.animMgr = manager;
-            // External timer (mandatory) drives animation frames & switching
-            try { if (typeof Timer === 'undefined') load('event-timer.js'); } catch (_et) { }
-            if (typeof Timer === 'function') {
-                try {
-                    this._timer = new Timer();
-                    var self = this;
-                    var frameMs = Math.max(1, Math.floor(1000 / manager.fps));
-                    this._animFrameEvent = this._timer.addEvent(frameMs, true, function () {
-                        if (self.animMgr) self.animMgr.tick();
-                    }, [], this);
-                    if (manager.interval > 0) {
-                        this._animSwitchEvent = this._timer.addEvent(manager.interval * 1000, true, function () {
-                            if (self.animMgr) self.animMgr.start();
-                            this._bringFgFramesToTop();
-                        }, [], this);
-                    }
-                    this._animateHeaderEvent = this._timer.addEvent(1000 / this._headerGradFps, true, function () {
-                        self._animateHeaderGradient();
-                    }, [], this);
-                } catch (timerErr) { try { log(LOG_ERR, 'future-login external timer setup failed: ' + timerErr); } catch (_te) { } }
-            }
         } catch (e) { this.animMgr = null; }
+    };
+
+    // frame.js reports a blank cell with the frame's *current* attr. An effect that sets
+    // attr before each glyph and then clear()s leaves every blank cell of the canvas looking
+    // changed whenever the last colour used differs from the previous tick, so the whole
+    // 80x24 of spaces goes down the wire again (measured 2026-10-10: ~2.6 KB per tick, the
+    // bulk of every effect's cost). Resetting the canvas attr right before each flush makes
+    // blank cells compare equal, and only cells an effect actually drew are sent.
+    FutureLogin.prototype._pinCanvasAttr = function () {
+        var canvas = this.canvasFrame;
+        if (!canvas) return;
+        var baseAttr = canvas.attr;
+        var disp = canvas.__properties__ && canvas.__properties__.display;
+        if (!disp || typeof disp.cycle !== 'function' || disp.__futureLoginPinned) return;
+        var origCycle = disp.cycle;
+        disp.cycle = function () { canvas.attr = baseAttr; return origCycle.apply(this, arguments); };
+        disp.__futureLoginPinned = true;
+        // Frame.clear() calls display.invalidate(), which wipes the display's memory of what is
+        // on screen and resends all 1920 cells, form included (measured: 2.8 KB per clear, and
+        // starfield/fireflies/comets clear every tick). Blank only the cells that hold data.
+        canvas.clear = function (attr) {
+            if (attr) this.attr = attr;
+            var rows = this.__properties__.data;
+            for (var y in rows) {
+                if (!rows[y]) continue;
+                for (var x in rows[y]) {
+                    var c = rows[y][x];
+                    if (c && (c.ch !== undefined || c.attr !== undefined)) this.clearData(Number(x), Number(y), false);
+                }
+            }
+            this.__position__.offset.x = 0;
+            this.__position__.offset.y = 0;
+            this.home();
+        };
     };
 
     FutureLogin.prototype._renderMenu = function () {
@@ -1068,17 +1306,13 @@ console.autoterm |= USER_MOUSE;
         try { system.node_list[bbs.node_num - 1].action = 'Future Login'; } catch (e) { }
         this._updateState();
         try { if (!this._headerDrawn) { this._renderHeader(); this._headerDrawn = true; } if (this.formHostFrame) this.formHostFrame.top(); if (this.headerFrame) this.headerFrame.top(); if (this.headerSepFrame) this.headerSepFrame.top(); if (this.menuFrame) this.menuFrame.top(); if (this.promptFrame) this.promptFrame.top(); } catch (e) { }
+        // First probe: everything drawn so far (random ANSI, frames) is queued ahead of
+        // the query, so this one reading says how far behind this link already is.
+        this._probeLink(true);
         while (!this.done) {
-            this._readKeyboardInput();
-            // Draw animations first so overlay (menu) sits on top when transparent
-            // Cycle external timer events (animations)
-            try { if (this._timer) this._timer.cycle(); else if (this.animMgr) this.animMgr.tick(); } catch (e) { }
-            // Header gradient tick (low cost)
-            this._animateHeaderGradient();
-            // Ensure menu frame stays on top (after animations possibly create frames)
-            // Update last key time opportunistically (peek one key without consuming state machine?) handled in _updateState directly.
+            this._readKeyboardInput();                                   // waits up to inputPollMs for a key
+            try { if (this._timer) this._timer.cycle(); } catch (e) { } // animation, header and probe events
             if (this.state === STATE.EXIT && bbs.online && !this.done) { /* user chose exit */ bbs.hangup(); }
-
         }
         // Final cleanup pass (idempotent)
         this.cleanupAndExit(function (done) {
