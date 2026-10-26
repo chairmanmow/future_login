@@ -943,6 +943,44 @@
     return cfg;
   }
 
+  // build/runtime/escape.js
+  function swallowSequence(readMore) {
+    var first = readMore();
+    if (!first)
+      return "";
+    var seq = "\x1B" + first;
+    if (first === "[") {
+      for (var i = 0; i < 64; i++) {
+        var c = readMore();
+        if (!c)
+          break;
+        seq += c;
+        var code = c.charCodeAt(0);
+        if (code >= 64 && code <= 126)
+          break;
+      }
+      return seq;
+    }
+    if (first === "P" || first === "_" || first === "]" || first === "^" || first === "X") {
+      for (var i = 0; i < 512; i++) {
+        var c = readMore();
+        if (!c)
+          break;
+        seq += c;
+        if (c === "\x07")
+          break;
+        if (c === "\\" && seq.charAt(seq.length - 2) === "\x1B")
+          break;
+      }
+      return seq;
+    }
+    if (first === "O") {
+      var c = readMore();
+      return seq + (c || "");
+    }
+    return seq;
+  }
+
   // build/runtime/sbbs.js
   var U_NETMAIL = 7;
   var USER_DELETED = 1 << 0;
@@ -960,7 +998,6 @@
     "\n": "ArrowDown",
     "\b": "Backspace",
     "\x7F": "Delete",
-    "\x1B": "Escape",
     "	": "Tab",
     "": "ArrowUp",
     "": "ArrowLeft",
@@ -980,6 +1017,18 @@
         var k = console.inkey(K_NOECHO | K_NOSPIN, timeoutMs);
         if (!k)
           return "";
+        if (k === "\x1B") {
+          var seq = swallowSequence(function() {
+            return console.inkey(K_NOECHO | K_NOSPIN, 25);
+          });
+          if (!seq)
+            return "Escape";
+          try {
+            log(LOG_DEBUG, "future-login dropped terminal reply " + JSON.stringify(seq));
+          } catch (e) {
+          }
+          return "";
+        }
         if (k === "|") {
           var tok = "|";
           for (var i = 0; i < 6; i++) {

@@ -7,6 +7,7 @@ import {
 } from './types';
 import { parseIni } from '../config';
 import { trim } from '../core/std';
+import { swallowSequence } from './escape';
 
 declare function time(): number;
 declare function mkdir(path: string): boolean;
@@ -26,7 +27,7 @@ const NODE_INUSE = 3;
 const PASSWORD_PROMPT = '\x01n\x01c\x01hPassword: \x01w';
 
 const KEYMAP: { [k: string]: string } = {
-  '\r': 'Enter', '\n': 'ArrowDown', '\b': 'Backspace', '\x7f': 'Delete', '\x1b': 'Escape', '\t': 'Tab',
+  '\r': 'Enter', '\n': 'ArrowDown', '\b': 'Backspace', '\x7f': 'Delete', '\t': 'Tab',
   '\x1e': 'ArrowUp', '\x1d': 'ArrowLeft', '\x06': 'ArrowRight', '\x02': 'Home', '\x05': 'End',
 };
 
@@ -35,6 +36,13 @@ class SbbsTerminal implements TerminalIo {
   readKey(timeoutMs: number): string {
     let k = console.inkey(K_NOECHO | K_NOSPIN, timeoutMs);
     if (!k) return '';
+    if (k === '\x1b') {
+      // a bare Esc is the Escape key; anything following it is a terminal reply to drop
+      const seq = swallowSequence(() => console.inkey(K_NOECHO | K_NOSPIN, 25));
+      if (!seq) return 'Escape';
+      try { log(LOG_DEBUG, 'future-login dropped terminal reply ' + JSON.stringify(seq)); } catch (e) { /* nothing */ }
+      return '';
+    }
     if (k === '|') {
       // a hotspot token |mN| arrives one character at a time
       let tok = '|';
