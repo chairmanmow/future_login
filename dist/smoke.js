@@ -1,6 +1,23 @@
 "use strict";
 (function() {
   // node_modules/tslib/tslib.es6.mjs
+  var extendStatics = function(d, b) {
+    extendStatics = Object.setPrototypeOf || { __proto__: [] } instanceof Array && function(d2, b2) {
+      d2.__proto__ = b2;
+    } || function(d2, b2) {
+      for (var p in b2) if (Object.prototype.hasOwnProperty.call(b2, p)) d2[p] = b2[p];
+    };
+    return extendStatics(d, b);
+  };
+  function __extends(d, b) {
+    if (typeof b !== "function" && b !== null)
+      throw new TypeError("Class extends value " + String(b) + " is not a constructor or null");
+    extendStatics(d, b);
+    function __() {
+      this.constructor = d;
+    }
+    d.prototype = b === null ? Object.create(b) : (__.prototype = b.prototype, new __());
+  }
   var __assign = function() {
     __assign = Object.assign || function __assign2(t) {
       for (var s, i = 1, n = arguments.length; i < n; i++) {
@@ -44,8 +61,8 @@
   var FakeTerminal = (
     /** @class */
     (function() {
-      function FakeTerminal2(clock) {
-        this.clock = clock;
+      function FakeTerminal2(clock2) {
+        this.clock = clock2;
         this.out = [];
         this.bytes = 0;
         this.script = [];
@@ -251,12 +268,18 @@
     (function() {
       function FakeLink2() {
         this.t = "full";
+        this.lagMs = 30;
+        this.trips = 0;
       }
       FakeLink2.prototype.tier = function() {
         return this.t;
       };
       FakeLink2.prototype.reading = function() {
         return { kbps: this.t === "full" ? 40 : this.t === "lite" ? 5 : 1.5, source: "fake" };
+      };
+      FakeLink2.prototype.roundTrip = function() {
+        this.trips++;
+        return this.lagMs;
       };
       return FakeLink2;
     })()
@@ -371,15 +394,15 @@
     })()
   );
   function createFakeRuntime(seed) {
-    var clock = new FakeClock();
+    var clock2 = new FakeClock();
     var client = { ip: "203.0.113.7", host: "caller.example", protocol: "SSH", port: 4022 };
     return {
-      term: new FakeTerminal(clock),
+      term: new FakeTerminal(clock2),
       accounts: new FakeAccounts(),
       mail: new FakeMail(),
       link: new FakeLink(),
       store: new FakeStore(),
-      clock: clock,
+      clock: clock2,
       rng: new SeededRng(seed || 7),
       log: new FakeLogger(),
       board: new FakeBoard(),
@@ -389,9 +412,32 @@
     };
   }
 
+  // build/render/cp437.js
+  var FULL = "\xDB";
+  var UPPER = "\xDF";
+  var LOWER = "\xDC";
+  var LEFT = "\xDD";
+  var RIGHT = "\xDE";
+  var SHADE_L = "\xB0";
+  var SHADE_M = "\xB1";
+  var SHADE_D = "\xB2";
+  var DOT = "\xFA";
+  var SQUARE = "\xFE";
+  var TRI_DOWN = "";
+  var TRI_RIGHT = "";
+  var TRI_LEFT = "";
+  var H_LINE = "\xC4";
+  var V_LINE = "\xB3";
+  var H_DOUBLE = "\xCD";
+  var V_DOUBLE = "\xBA";
+  var T_LEFT_D = "\xCC";
+  var T_RIGHT_D = "\xB9";
+  var BL_D = "\xC8";
+  var BR_D = "\xBC";
+  var BOX_SINGLE = "\xDA\xBF\xC0\xD9\xC4\xB3";
+  var BOX_DOUBLE = "\xC9\xBB\xC8\xBC\xCD\xBA";
+
   // build/render/grid.js
-  var BOX_SINGLE = "\u250C\u2510\u2514\u2518\u2500\u2502";
-  var BOX_DOUBLE = "\u2554\u2557\u255A\u255D\u2550\u2551";
   var Grid = (
     /** @class */
     (function() {
@@ -484,7 +530,15 @@
             var b = src.bg[i];
             if (b < 0)
               continue;
-            this.put(ox + x, oy + y, src.ch[i], src.fg[i], b);
+            var tx = ox + x, ty = oy + y;
+            if (tx < 0 || ty < 0 || tx >= this.cols || ty >= this.rows)
+              continue;
+            var j = ty * this.cols + tx;
+            this.ch[j] = src.ch[i];
+            this.fg[j] = src.fg[i];
+            this.bg[j] = b;
+            this.layer[j] = src.layer[i];
+            this.amb[j] = src.amb[i];
           }
       };
       return Grid2;
@@ -493,6 +547,9 @@
 
   // build/render/palette.js
   var RGB = 16777216;
+  function rgb(r, g, b) {
+    return RGB | (r & 255) << 16 | (g & 255) << 8 | b & 255;
+  }
   function isRgb(v) {
     return (v & RGB) !== 0;
   }
@@ -519,6 +576,36 @@
     if (isRgb(v))
       return [v >> 16 & 255, v >> 8 & 255, v & 255];
     return PAL16[v & 15];
+  }
+  function mix(a, b, t) {
+    var A = toRGB(a), B = toRGB(b);
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    return rgb(A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t, A[2] + (B[2] - A[2]) * t);
+  }
+  function hsv(h, s, v) {
+    h = (h % 360 + 360) % 360;
+    var c = v * s, x = c * (1 - Math.abs(h / 60 % 2 - 1)), m = v - c;
+    var r = 0, g = 0, b = 0;
+    if (h < 60) {
+      r = c;
+      g = x;
+    } else if (h < 120) {
+      r = x;
+      g = c;
+    } else if (h < 180) {
+      g = c;
+      b = x;
+    } else if (h < 240) {
+      g = x;
+      b = c;
+    } else if (h < 300) {
+      r = x;
+      b = c;
+    } else {
+      r = c;
+      b = x;
+    }
+    return rgb((r + m) * 255, (g + m) * 255, (b + m) * 255);
   }
   function dist2(a, b) {
     var dr = a[0] - b[0], dg = a[1] - b[1], db = a[2] - b[2];
@@ -798,12 +885,12 @@
   function parseAnsi(data, cols, maxRows) {
     var rows = Math.max(1, maxRows);
     var g = new Grid(cols, rows);
-    var x = 0, y = 0, fg = 7, bg = 0, bold = false, blink = false, sx = 0, sy = 0, used = 1;
+    var x = 0, y = 0, fg = 7, bg = 0, bold = false, blink2 = false, sx = 0, sy = 0, used = 1;
     var attrFg = function() {
       return fg + (bold ? 8 : 0);
     };
     var attrBg = function() {
-      return bg + (blink ? 8 : 0);
+      return bg + (blink2 ? 8 : 0);
     };
     var i = 0;
     var len = data.length;
@@ -828,7 +915,7 @@
               fg = 7;
               bg = 0;
               bold = false;
-              blink = false;
+              blink2 = false;
             }
             for (var k = 0; k < p.length; k++) {
               var v = p[k];
@@ -836,15 +923,15 @@
                 fg = 7;
                 bg = 0;
                 bold = false;
-                blink = false;
+                blink2 = false;
               } else if (v === 1)
                 bold = true;
               else if (v === 5)
-                blink = true;
+                blink2 = true;
               else if (v === 22)
                 bold = false;
               else if (v === 25)
-                blink = false;
+                blink2 = false;
               else if (v >= 30 && v <= 37)
                 fg = CGA_TO_ANSI[v - 30];
               else if (v >= 40 && v <= 47)
@@ -854,7 +941,7 @@
                 bold = true;
               } else if (v >= 100 && v <= 107) {
                 bg = CGA_TO_ANSI[v - 100];
-                blink = true;
+                blink2 = true;
               }
             }
             break;
@@ -989,6 +1076,196 @@
     return null;
   }
 
+  // build/probe/termprobe.js
+  var QUERIES = "\x1B[>q\x1B[38;2;1;2;3m\x1BP$qm\x1B\\\x1B[0m\x1B[?2;1S\x1B[c";
+  var CTDA_QUERY = "\x1B[<c";
+  function blank() {
+    return { terminal: "", termSeen: false, rqss: "", rqssSeen: false, graphics: false, daSeen: false, da1: "", ctermOK: false, ctermMajor: 0, ctermMinor: 0, ctdaSeen: false, ctda: "", replies: 0, leftover: "" };
+  }
+  var CTERM_SIG = "67;84;101;114;109";
+  function scan(buf) {
+    var s = blank();
+    var left = "";
+    var i = 0;
+    while (i < buf.length) {
+      if (buf.charCodeAt(i) !== 27) {
+        left += buf.charAt(i);
+        i++;
+        continue;
+      }
+      if (buf.charAt(i + 1) === "P") {
+        var end = buf.indexOf("\x1B\\", i + 2);
+        if (end < 0) {
+          left += buf.substr(i);
+          break;
+        }
+        var body = buf.substring(i + 2, end);
+        if (body.indexOf(">|") === 0) {
+          s.terminal = body.substr(2);
+          s.termSeen = true;
+          s.replies++;
+        } else if (body.indexOf("1$r") === 0 || body.indexOf("0$r") === 0) {
+          s.rqss = body.substr(3);
+          s.rqssSeen = true;
+          s.replies++;
+        } else
+          left += buf.substring(i, end + 2);
+        i = end + 2;
+        continue;
+      }
+      if (buf.charAt(i + 1) === "[") {
+        var j = i + 2;
+        while (j < buf.length && /[0-9;:?<=>]/.test(buf.charAt(j)))
+          j++;
+        if (j >= buf.length) {
+          left += buf.substr(i);
+          break;
+        }
+        var final = buf.charAt(j);
+        var params = buf.substring(i + 2, j);
+        var prefix = "";
+        if (params.length && /[?<=>]/.test(params.charAt(0))) {
+          prefix = params.charAt(0);
+          params = params.substr(1);
+        }
+        var matched = true;
+        if (final === "c" && (prefix === "?" || prefix === "=" || prefix === "")) {
+          s.daSeen = true;
+          s.replies++;
+          if (prefix === "=" && params.indexOf(CTERM_SIG) === 0) {
+            var rest = params.substr(CTERM_SIG.length + 1).split(";");
+            s.ctermOK = true;
+            s.ctermMajor = parseInt(rest[0] || "0", 10) || 0;
+            s.ctermMinor = parseInt(rest[1] || "0", 10) || 0;
+          } else if (prefix === "?")
+            s.da1 = params;
+        } else if (final === "c" && prefix === "<") {
+          s.ctdaSeen = true;
+          s.ctda = params;
+          s.replies++;
+        } else if (final === "S" && prefix === "?" && params.indexOf("2;") === 0) {
+          s.graphics = params.indexOf("2;0;") === 0;
+          s.replies++;
+        } else
+          matched = false;
+        if (!matched)
+          left += buf.substring(i, j + 1);
+        i = j + 1;
+        continue;
+      }
+      left += buf.charAt(i);
+      i++;
+    }
+    s.leftover = left;
+    return s;
+  }
+  var KNOWN_24BIT = ["iterm", "kitty", "wezterm", "foot", "ghostty", "contour", "alacritty", "mintty", "rio", "windows terminal", "warp", "konsole", "vte", "mlterm", "rxvt-unicode", "zutty", "tabby", "hyper", "terminology"];
+  function depthForTerminal(name) {
+    var n = name.toLowerCase();
+    for (var i = 0; i < KNOWN_24BIT.length; i++)
+      if (n.indexOf(KNOWN_24BIT[i]) >= 0)
+        return { depth: "true", why: "known 24-bit terminal: " + name };
+    if (n.indexOf("xterm(") === 0) {
+      var v = parseInt(n.substr(6), 10) || 0;
+      return v >= 331 ? { depth: "true", why: "XTerm patch " + v + " renders 24-bit" } : { depth: "256", why: "XTerm patch " + v + " predates 24-bit" };
+    }
+    return { depth: "16", why: "" };
+  }
+  function hasAttr(list, attr) {
+    var parts = list.split(";");
+    for (var i = 0; i < parts.length; i++)
+      if (parts[i] === attr)
+        return true;
+    return false;
+  }
+  function decide(s, timeoutMs) {
+    var res = { depth: "16", reason: "", sixel: false, sixelReason: "", terminal: s.terminal, cterm: "", ctermMajor: s.ctermMajor, ctermMinor: s.ctermMinor, replies: s.replies };
+    if (s.ctermOK)
+      res.cterm = s.ctermMajor + "." + s.ctermMinor;
+    if (s.ctermOK && !s.ctdaSeen)
+      res.sixelReason = "CTerm " + res.cterm + " gave no CTDA reply";
+    else if (s.ctermOK) {
+      if (hasAttr(s.ctda, "4")) {
+        res.sixel = true;
+        res.sixelReason = "CTerm CTDA lists pixel operations";
+      } else
+        res.sixelReason = "CTerm CTDA lacks pixel operations: " + s.ctda;
+    } else if (s.da1 && hasAttr(s.da1, "4")) {
+      res.sixel = true;
+      res.sixelReason = "DA1 lists sixel: ?" + s.da1;
+    } else if (s.da1)
+      res.sixelReason = "DA1 lacks sixel: ?" + s.da1;
+    else
+      res.sixelReason = "no DEC DA1 or CTDA reply";
+    if (s.rqss.indexOf("38;2") >= 0 || s.rqss.indexOf("38:2") >= 0) {
+      res.depth = "true";
+      res.reason = "DECRQSS echoed the 24-bit SGR";
+      return res;
+    }
+    if (s.rqss.indexOf("38;5") >= 0 || s.rqss.indexOf("38:5") >= 0) {
+      res.depth = "256";
+      res.reason = "DECRQSS echoed the 24-bit SGR quantized to 256 colors";
+      return res;
+    }
+    if (s.ctermOK) {
+      if (s.ctermMajor >= 1) {
+        res.depth = "true";
+        res.reason = "CTerm " + res.cterm + " answered Device Attributes";
+      } else
+        res.reason = "CTerm " + res.cterm + " predates 24-bit color";
+      return res;
+    }
+    if (s.termSeen) {
+      var d = depthForTerminal(s.terminal);
+      if (d.depth !== "16") {
+        res.depth = d.depth;
+        res.reason = d.why;
+        return res;
+      }
+    }
+    if (s.graphics) {
+      res.depth = "true";
+      res.reason = "terminal reports sixel graphics geometry (XTSMGRAPHICS)";
+      return res;
+    }
+    if (s.termSeen) {
+      res.depth = "256";
+      res.reason = "XTVERSION answered by an unlisted terminal: " + s.terminal;
+      return res;
+    }
+    res.reason = s.daSeen ? "Device Attributes answered without a 24-bit signal" : s.rqssSeen ? "DECRQSS answered without a color SGR" : "no reply within " + timeoutMs + " ms";
+    return res;
+  }
+  function readUntilDA(term, timeoutMs, seed) {
+    var deadline = Date.now() + Math.max(1, timeoutMs);
+    var buf = seed;
+    while (buf.length < 2048 && Date.now() < deadline) {
+      var remaining = deadline - Date.now();
+      var v = term.readByte(Math.max(1, Math.min(50, remaining)));
+      if (v < 0)
+        continue;
+      buf += String.fromCharCode(v & 255);
+      if (/\x1b\[[?=<]?[0-9;]*c/.test(buf.substr(seed.length)))
+        break;
+    }
+    return buf;
+  }
+  function probeColorDepth(term, timeoutMs) {
+    if (!term.ansi())
+      return decide(blank(), timeoutMs);
+    term.write(QUERIES);
+    var buf = readUntilDA(term, timeoutMs, "");
+    var sig = scan(buf);
+    if (sig.ctermOK) {
+      term.write(CTDA_QUERY + "\x1B[c");
+      buf = readUntilDA(term, Math.min(timeoutMs, 300), buf);
+      sig = scan(buf);
+    }
+    if (sig.leftover)
+      term.unget(sig.leftover);
+    return decide(sig, timeoutMs);
+  }
+
   // build/core/std.js
   function repeat(s, n) {
     var out = "";
@@ -998,6 +1275,9 @@
   }
   function trim(s) {
     return String(s === void 0 || s === null ? "" : s).replace(/^\s+|\s+$/g, "");
+  }
+  function padLeft(s, n, ch) {
+    return s.length >= n ? s : repeat(ch || " ", n - s.length) + s;
   }
   function find(list, pred) {
     for (var i = 0; i < list.length; i++) {
@@ -1338,8 +1618,8 @@
           return _this.openPanel(id, ctx);
         };
       };
-      LoginCore2.prototype.fld = function(label, max, mask, init, submit) {
-        var f = { label: label, max: max, mask: mask, value: init };
+      LoginCore2.prototype.fld = function(label, max, mask2, init, submit) {
+        var f = { label: label, max: max, mask: mask2, value: init };
         if (submit)
           f.submit = submit;
         return f;
@@ -2010,6 +2290,14 @@
         this.melting = false;
         this.layersEnabled = false;
         this.layerTable = {};
+        this.probe = null;
+        this.lastLinkProbe = 0;
+        this.goodStreak = 0;
+        this.ceiling = "full";
+        this.ceilingUntil = 0;
+        this.linkTimeouts = 0;
+        this.linkDisabled = false;
+        this.probeTurn = 0;
         this.hot = [];
         var term = rt.term;
         this.writer = new Writer(term);
@@ -2149,6 +2437,54 @@
         this.writer.invalidate();
         this.core.dirty = true;
       };
+      Session2.prototype.probeColor = function() {
+        if (this.cfg.color)
+          return;
+        try {
+          var r = probeColorDepth(this.rt.term, 400);
+          this.probe = r;
+          this.rt.log.info("color " + r.depth + " (" + r.reason + ")" + (r.sixel ? ", sixel" : "") + (r.terminal ? ", " + r.terminal : ""));
+          this.setDepth(r.depth);
+        } catch (e) {
+          this.rt.log.warn("color probe failed: " + e);
+        }
+      };
+      Session2.prototype.probeLink = function() {
+        if (this.cfg.tier || this.linkDisabled)
+          return;
+        var now = this.rt.clock.now();
+        this.lastLinkProbe = now;
+        var lag = this.rt.link.roundTrip();
+        var rank = Session2.RANK;
+        if (lag === null) {
+          this.linkTimeouts++;
+          this.goodStreak = 0;
+          this.setTier("static");
+          if (this.linkTimeouts >= 2)
+            this.linkDisabled = true;
+          return;
+        }
+        if (lag >= Session2.LAG_LITE_MS) {
+          var target = lag >= Session2.LAG_SLOW_MS ? "static" : "lite";
+          if (rank[target] <= rank[this.tier])
+            target = this.tier === "full" ? "lite" : "static";
+          this.ceiling = target;
+          this.ceilingUntil = now + 12e4;
+          this.goodStreak = 0;
+          this.setTier(target);
+          return;
+        }
+        this.goodStreak++;
+        if (now > this.ceilingUntil)
+          this.ceiling = "full";
+        if (this.goodStreak >= 2 && this.tier !== "full") {
+          var up = this.tier === "static" ? "lite" : "full";
+          if (rank[up] >= rank[this.ceiling]) {
+            this.setTier(up);
+            this.goodStreak = 0;
+          }
+        }
+      };
       Session2.prototype.resize = function(size) {
         if (size.cols === this.size.cols && size.rows === this.size.rows)
           return;
@@ -2243,8 +2579,8 @@
           return true;
         }
         if (k === "=") {
-          var r = this.rt.link.reading();
-          this.core.say("view " + this.view.id + " tier " + this.tier + " color " + this.depth + " size " + this.size.cols + "x" + this.size.rows + (r ? " link " + r.kbps.toFixed(1) + " KB/s" : ""), "info");
+          var r = this.rt.link.reading(), p = this.probe;
+          this.core.say("view " + this.view.id + " tier " + this.tier + " color " + this.depth + (p ? " (" + p.reason + ")" : "") + " size " + this.size.cols + "x" + this.size.rows + (r ? " link " + r.kbps.toFixed(1) + " KB/s" : "") + (p && p.sixel ? " sixel" : ""), "info");
           return true;
         }
         return false;
@@ -2288,11 +2624,16 @@
               this.clickToken(k);
             else if (!this.sysopKey(k))
               core.input(k);
-          } else if (core.mode === "name" && core.idleSeconds() > 2 && this.rt.clock.now() - this.lastSizeProbe > 1500) {
-            this.lastSizeProbe = this.rt.clock.now();
-            var s = probeSize(term, 400);
-            if (s)
-              this.resize(s);
+          } else if (!core.panel && core.idleSeconds() > 2) {
+            var now = this.rt.clock.now();
+            if (now - this.lastLinkProbe > cfg.linkProbeIntervalS * 1e3 && this.probeTurn++ % 2 === 0)
+              this.probeLink();
+            else if (core.mode === "name" && now - this.lastSizeProbe > 1500) {
+              this.lastSizeProbe = now;
+              var s = probeSize(term, 400);
+              if (s)
+                this.resize(s);
+            }
           }
           core.tick();
           if (core.mode === "success" && core.modeAge() * 1e3 >= cfg.successHoldMs)
@@ -2307,6 +2648,9 @@
         this.writer.reset();
         return core.handoff || "hangup";
       };
+      Session2.RANK = { full: 0, lite: 1, static: 2 };
+      Session2.LAG_LITE_MS = 250;
+      Session2.LAG_SLOW_MS = 800;
       return Session2;
     })()
   );
@@ -2316,6 +2660,7 @@
     if (probed)
       s.resize(probed);
     var key = s.artStage();
+    s.probeColor();
     s.select();
     var handoff = s.run(key);
     var res = { handoff: handoff, core: s.core, view: s.view, size: s.size, tier: s.tier, depth: s.depth };
@@ -2490,8 +2835,11 @@
     var cfg = __assign(__assign({}, defaultConfig()), o.cfg || {});
     cfg.view = o.view.id;
     cfg.color = o.depth;
-    cfg.tier = o.tier;
+    if (!o.cfg || o.cfg.tier === void 0)
+      cfg.tier = o.tier;
     cfg.successHoldMs = 800;
+    if (o.setup)
+      o.setup(rt);
     var s = new Script(rt.clock.now());
     o.scenario.script(s);
     rt.term.script = s.keys;
@@ -2500,8 +2848,8 @@
       var k = origRead(ms);
       if (k === "<CODE>") {
         var code = rt.mail.lastCode();
-        for (var i = code.length - 1; i >= 0; i--)
-          rt.term.script.unshift({ at: rt.clock.now(), key: code.charAt(i) });
+        for (var i2 = code.length - 1; i2 >= 0; i2--)
+          rt.term.script.unshift({ at: rt.clock.now(), key: code.charAt(i2) });
         return "";
       }
       return k;
@@ -2529,6 +2877,11 @@
     var br = "\x1B[" + rt.term.rowsN + ";" + rt.term.colsN + "H";
     if (out.indexOf(br) >= 0)
       problems.push("bottom-right cell written");
+    for (var i = 0; i < out.length; i++)
+      if (out.charCodeAt(i) > 255) {
+        problems.push("non-CP437 glyph U+" + out.charCodeAt(i).toString(16));
+        break;
+      }
     return { rt: rt, res: res, ok: !problems.length, problems: problems };
   }
 
@@ -2638,9 +2991,1507 @@
     })()
   );
 
+  // build/views/base.js
+  var SCENE_W = 80;
+  var SCENE_H = 23;
+  function blink(t, hz) {
+    return Math.floor(t * (hz || 2)) % 2 === 0;
+  }
+  function mask(n) {
+    var s = "";
+    for (var i = 0; i < n; i++)
+      s += "*";
+    return s;
+  }
+  function msgColor(core) {
+    return core.msgKind === "ok" ? 10 : core.msgKind === "bad" ? 12 : 11;
+  }
+  function clock(ms) {
+    var d = new Date(ms);
+    var h = d.getHours(), m = d.getMinutes();
+    return (h < 10 ? "0" : "") + h + ":" + (m < 10 ? "0" : "") + m;
+  }
+  var ComposedView = (
+    /** @class */
+    (function() {
+      function ComposedView2() {
+        this.minSize = { cols: 80, rows: 24 };
+        this.scene = new Grid(SCENE_W, SCENE_H);
+        this.left = 0;
+        this.top = 0;
+      }
+      ComposedView2.prototype.reset = function(ctx) {
+        this.ctx = ctx;
+        this.left = compositionLeft(ctx.size);
+        this.top = Math.max(0, Math.floor((ctx.size.rows - 2 - SCENE_H) / 2));
+        this.scene = new Grid(SCENE_W, SCENE_H);
+        this.onReset(ctx);
+      };
+      ComposedView2.prototype.onReset = function(ctx) {
+        void ctx;
+      };
+      ComposedView2.prototype.backdrop = function(g, t, ctx) {
+        void g;
+        void t;
+        void ctx;
+      };
+      ComposedView2.prototype.onEvent = function(e, ctx) {
+        void e;
+        void ctx;
+      };
+      ComposedView2.prototype.draw = function(g, t, ctx) {
+        this.ctx = ctx;
+        g.curLayer = ctx.layerOf("backdrop");
+        g.curAmbient = true;
+        g.clear(0);
+        this.backdrop(g, t, ctx);
+        var s = this.scene;
+        s.curLayer = ctx.layerOf("scene");
+        s.curAmbient = false;
+        s.clear(-1);
+        this.drawScene(s, t, ctx);
+        g.blit(s, this.left, this.top);
+      };
+      ComposedView2.prototype.cursorAt = function(x, y) {
+        this.ctx.cursor = { x: this.left + x, y: this.top + y };
+      };
+      ComposedView2.prototype.rnd = function() {
+        return this.ctx.rt.rng.next();
+      };
+      ComposedView2.prototype.full = function() {
+        return this.ctx.tier === "full";
+      };
+      ComposedView2.prototype.still = function() {
+        return this.ctx.tier === "static";
+      };
+      ComposedView2.prototype.nameMode = function() {
+        var m = this.ctx.core.mode;
+        return m === "name";
+      };
+      ComposedView2.prototype.successAge = function() {
+        return this.ctx.core.mode === "success" ? this.ctx.core.modeAge() : -1;
+      };
+      ComposedView2.prototype.boardName = function() {
+        return this.ctx.rt.board.name.toUpperCase();
+      };
+      ComposedView2.prototype.setLayer = function(s, band) {
+        s.curLayer = this.ctx.layerOf(band);
+      };
+      return ComposedView2;
+    })()
+  );
+  var FONT5 = {
+    F: ["#####", "#....", "####.", "#....", "#...."],
+    U: ["#...#", "#...#", "#...#", "#...#", ".###."],
+    T: ["#####", "..#..", "..#..", "..#..", "..#.."],
+    R: ["####.", "#...#", "####.", "#..#.", "#...#"],
+    E: ["#####", "#....", "####.", "#....", "#####"],
+    L: ["#....", "#....", "#....", "#....", "#####"],
+    A: [".###.", "#...#", "#####", "#...#", "#...#"],
+    N: ["#...#", "##..#", "#.#.#", "#..##", "#...#"],
+    D: ["####.", "#...#", "#...#", "#...#", "####."],
+    S: [".####", "#....", ".###.", "....#", "####."],
+    B: ["####.", "#...#", "####.", "#...#", "####."],
+    O: [".###.", "#...#", "#...#", "#...#", ".###."],
+    I: ["#####", "..#..", "..#..", "..#..", "#####"],
+    C: [".####", "#....", "#....", "#....", ".####"],
+    M: ["#...#", "##.##", "#.#.#", "#...#", "#...#"],
+    H: ["#...#", "#...#", "#####", "#...#", "#...#"],
+    G: [".####", "#....", "#..##", "#...#", ".####"],
+    K: ["#...#", "#..#.", "###..", "#..#.", "#...#"],
+    P: ["####.", "#...#", "####.", "#....", "#...."],
+    W: ["#...#", "#...#", "#.#.#", "##.##", "#...#"],
+    Y: ["#...#", ".#.#.", "..#..", "..#..", "..#.."],
+    V: ["#...#", "#...#", "#...#", ".#.#.", "..#.."],
+    X: ["#...#", ".#.#.", "..#..", ".#.#.", "#...#"],
+    Z: ["#####", "...#.", "..#..", ".#...", "#####"],
+    J: ["..###", "...#.", "...#.", "#..#.", ".##.."],
+    Q: [".###.", "#...#", "#.#.#", "#..#.", ".##.#"],
+    " ": [".....", ".....", ".....", ".....", "....."],
+    "-": [".....", ".....", "#####", ".....", "....."],
+    "0": [".###.", "#..##", "#.#.#", "##..#", ".###."],
+    "1": ["..#..", ".##..", "..#..", "..#..", ".###."],
+    "2": [".###.", "#...#", "...#.", "..#..", "#####"],
+    "3": ["####.", "....#", ".###.", "....#", "####."],
+    "4": ["#...#", "#...#", "#####", "....#", "....#"],
+    "5": ["#####", "#....", "####.", "....#", "####."],
+    "6": [".####", "#....", "####.", "#...#", ".###."],
+    "7": ["#####", "....#", "...#.", "..#..", "..#.."],
+    "8": [".###.", "#...#", ".###.", "#...#", ".###."],
+    "9": [".###.", "#...#", ".####", "....#", "####."]
+  };
+  function bigWord(s, word, x, y, colorAt, shadow) {
+    word = word.toUpperCase();
+    for (var k = 0; k < word.length; k++) {
+      var gl = FONT5[word.charAt(k)];
+      if (!gl)
+        continue;
+      for (var j = 0; j < 5; j++)
+        for (var i = 0; i < 5; i++)
+          if (gl[j].charAt(i) === "#") {
+            var cx = x + k * 6 + i;
+            if (shadow !== false)
+              s.put(cx + 1, y + j + 1, "\xDB", 8);
+            s.put(cx, y + j, "\xDB", colorAt(cx, y + j));
+          }
+    }
+  }
+  function bigWordWidth(word) {
+    return word.length * 6 - 1;
+  }
+
+  // build/views/coldstart.js
+  var ColdStartView = (
+    /** @class */
+    (function(_super) {
+      __extends(ColdStartView2, _super);
+      function ColdStartView2() {
+        var _this = _super !== null && _super.apply(this, arguments) || this;
+        _this.id = "coldstart";
+        _this.name = "Cold Start";
+        _this.weight = 1.3;
+        _this.tiers = ["full", "lite", "static"];
+        _this.skin = { fg: 2, bg: 0, title: 10, hiFg: 0, hiBg: 2, barFg: 2 };
+        _this.depth = { bands: ["scene", "log", "backdrop"], depths: { scene: 0.08, log: 0.35, backdrop: 1 } };
+        _this.t0 = 0;
+        _this.log = [];
+        _this.bootLen = 0;
+        _this.led = 0;
+        return _this;
+      }
+      ColdStartView2.prototype.onReset = function(ctx) {
+        var r = ctx.rt.link.reading(), b = ctx.rt.board;
+        var link = r ? r.kbps.toFixed(1) + " KB/s  " + ctx.tier : "unmeasured  " + ctx.tier;
+        this.t0 = ctx.rt.clock.now();
+        this.log = [
+          { text: b.name.toUpperCase(), kind: 10 },
+          { text: "node " + b.nodeNum + " of " + b.nodeCount, kind: 2 },
+          { text: "", kind: 2 },
+          { text: "link ........... " + link, kind: 2 },
+          { text: "terminal ....... " + ctx.size.cols + "x" + ctx.size.rows + " cp437 " + (ctx.depth === "true" ? "truecolor" : ctx.depth === "256" ? "256 colors" : "ansi"), kind: 2 },
+          { text: "online ......... " + b.onlineNames().length + " callers", kind: 2 },
+          { text: "", kind: 2 }
+        ];
+        this.bootLen = this.log.length;
+        this.led = 0;
+      };
+      ColdStartView2.prototype.onEvent = function(e, ctx) {
+        var core = ctx.core;
+        if (e === "key" || e === "back") {
+          this.led = ctx.rt.clock.now();
+          return;
+        }
+        if (e === "found")
+          this.log.push({ text: "login: " + core.userName(), kind: 2 });
+        if (e === "notfound") {
+          this.log.push({ text: "login: " + core.lastName, kind: 2 });
+          this.log.push({ text: "no such user. type new to join", kind: 12 });
+        }
+        if (e === "badpass" || e === "locked") {
+          this.log.push({ text: "password:", kind: 2 });
+          this.log.push({ text: e === "locked" ? "too many tries" : "login incorrect", kind: 12 });
+          this.log.push({ text: "", kind: 2 });
+        }
+        if (e === "new") {
+          this.log.push({ text: "login: new", kind: 2 });
+          this.log.push({ text: "starting signup...", kind: 11 });
+        }
+        if (e === "success") {
+          this.log.push({ text: "password:", kind: 2 });
+          this.log.push({ text: "welcome back, " + core.userName().toLowerCase() + ".", kind: 10 });
+        }
+        if (e === "sent")
+          this.log.push({ text: "mail queued.", kind: 11 });
+      };
+      ColdStartView2.prototype.backdrop = function(g, t, ctx) {
+        var bz = rgb(70, 62, 50);
+        if (ctx.size.cols > 82 && ctx.size.rows > 26) {
+          var x0 = this.left - 1, y0 = this.top - 1, w = SCENE_W + 2, h = SCENE_H + 2;
+          g.fill(x0 - 1, y0 - 1, w + 2, 1, FULL, bz);
+          g.fill(x0 - 1, y0 + h, w + 2, 1, FULL, bz);
+          g.fill(x0 - 1, y0, 1, h, FULL, bz);
+          g.fill(x0 + w, y0, 1, h, FULL, bz);
+        }
+        void t;
+      };
+      ColdStartView2.prototype.drawScene = function(s, t, ctx) {
+        var core = ctx.core, full = this.full(), modem = this.still(), bt = (ctx.rt.clock.now() - this.t0) / 1e3;
+        s.fill(0, 0, SCENE_W, SCENE_H, " ", 7, 0);
+        if (!modem && bt < 0.8) {
+          if (bt < 0.45) {
+            var w = Math.floor(bt / 0.45 * SCENE_W);
+            s.fill(40 - w / 2, 12, w, 1, UPPER, 15);
+          } else {
+            var k = Math.floor((bt - 0.45) / 0.35 * 12);
+            s.fill(0, 12 - k, SCENE_W, k * 2 + 1, FULL, 2);
+            s.fill(0, 12, SCENE_W, 1, FULL, 10);
+          }
+          return;
+        }
+        var since = bt - (modem ? 0 : 0.8);
+        var budget = modem ? 1e9 : full ? since * 160 : Math.floor(since * 4) * 40;
+        var lines = [];
+        for (var i = 0; i < this.log.length; i++) {
+          var l = this.log[i];
+          var text = l.text;
+          if (i < this.bootLen) {
+            if (budget <= 0)
+              break;
+            text = text.substr(0, Math.max(0, Math.floor(budget)));
+            budget -= l.text.length + 6;
+          }
+          lines.push({ text: text, kind: l.kind });
+        }
+        var booted = budget > 0;
+        if (booted && core.mode !== "success")
+          lines.push({ text: core.mode === "password" ? "password: " : "login: " + core.field, kind: 10, prompt: true });
+        this.setLayer(s, "log");
+        if (!modem)
+          for (var sy = 0; sy < SCENE_H; sy += 2)
+            s.fill(0, sy, SCENE_W, 1, " ", 7, rgb(0, 9, 3));
+        var top = Math.max(0, lines.length - 20);
+        for (var j = top; j < lines.length; j++) {
+          var y = 2 + j - top, age = lines.length - 1 - j, l = lines[j];
+          var col = l.kind === 2 ? mix(rgb(150, 255, 150), rgb(36, 150, 60), Math.min(1, age / 6)) : l.kind === 10 ? rgb(170, 255, 170) : l.kind;
+          s.text(3, y, l.text, col);
+          if (l.prompt)
+            this.cursorAt(3 + l.text.length, y);
+        }
+        if (core.msg && core.mode !== "success" && booted)
+          s.text(3, Math.min(SCENE_H - 1, 2 + lines.length - top), "# " + core.msg, core.msgKind === "bad" ? 12 : core.msgKind === "ok" ? 10 : 11);
+        this.setLayer(s, "scene");
+        s.text(3, 0, "node " + ctx.rt.board.nodeNum, 2);
+        var led = this.led && ctx.rt.clock.now() - this.led < 120;
+        s.text(SCENE_W - 12, 0, "RX", 2);
+        s.put(SCENE_W - 9, 0, SQUARE, led ? 10 : 2);
+        s.text(SCENE_W - 7, 0, "TX", 2);
+        s.put(SCENE_W - 4, 0, SQUARE, full && this.rnd() < 0.1 ? 10 : 2);
+        if (full) {
+          var band = Math.floor(t * 4 % 40);
+          if (band < SCENE_H)
+            for (var x = 0; x < SCENE_W; x++) {
+              var c = s.cell(x, band);
+              if (c.fg === 2)
+                s.put(x, band, c.ch, 10);
+            }
+        }
+        if (core.mode === "success" && !modem) {
+          var age = core.modeAge();
+          if (age > 1.6) {
+            var q = (age - 1.6) / 0.6;
+            s.fill(0, 0, SCENE_W, SCENE_H, " ", 7, 0);
+            if (q < 1) {
+              var lw = Math.floor((1 - q) * SCENE_W);
+              s.fill(40 - lw / 2, 12, lw, 1, UPPER, 15);
+            } else if (q < 1.8)
+              s.put(40, 12, SQUARE, q < 1.4 ? 15 : 7);
+          }
+        }
+      };
+      return ColdStartView2;
+    })(ComposedView)
+  );
+
+  // build/views/doorman.js
+  var FLOOR = rgb(72, 66, 78);
+  var WARM = rgb(235, 180, 80);
+  var HAT = rgb(86, 28, 110);
+  var BAND = rgb(205, 90, 225);
+  var SKIN = rgb(232, 186, 150);
+  var EAR = rgb(200, 150, 120);
+  var SUIT = rgb(30, 44, 92);
+  var LAPEL = rgb(52, 70, 128);
+  var DoormanView = (
+    /** @class */
+    (function(_super) {
+      __extends(DoormanView2, _super);
+      function DoormanView2() {
+        var _this = _super !== null && _super.apply(this, arguments) || this;
+        _this.id = "doorman";
+        _this.name = "Doorman";
+        _this.weight = 1;
+        _this.tiers = ["full", "lite", "static"];
+        _this.skin = { fg: 15, bg: 1, title: 14, hiFg: 15, hiBg: 5, barFg: 15 };
+        _this.depth = { bands: ["scene", "doorman", "door", "backdrop"], depths: { scene: 0.08, doorman: 0.4, door: 0.75, backdrop: 1 } };
+        _this.line = "";
+        _this.lineAt = 0;
+        return _this;
+      }
+      DoormanView2.prototype.onReset = function(ctx) {
+        this.say("Evening. Who is calling on node " + ctx.rt.board.nodeNum + "?", ctx);
+      };
+      DoormanView2.prototype.say = function(l, ctx) {
+        this.line = l;
+        this.lineAt = ctx.rt.clock.now();
+      };
+      DoormanView2.prototype.onEvent = function(e, ctx) {
+        var core = ctx.core, left = core.opts.maxTries - core.attempts;
+        var L = null;
+        if (e === "found")
+          L = "Ah, " + core.userName() + ". Good to see you again. Password, please.";
+        if (e === "notfound")
+          L = '"' + core.lastName + '"? Not on my list. Type NEW and I will get you a key.';
+        if (e === "badpass")
+          L = left > 0 ? "Hm. That is not it. " + left + " more " + (left === 1 ? "try" : "tries") + "." : "Let us sort this out.";
+        if (e === "locked")
+          L = "Too many tries. Let us start over. Your name?";
+        if (e === "new")
+          L = "A new face. I will walk you over to the signup desk.";
+        if (e === "success")
+          L = "Right this way, " + core.userName() + ".";
+        if (e === "panel" && core.panel)
+          L = core.panel.say;
+        if (e === "panelclose")
+          L = core.mode === "password" ? "Your password, then." : "Who is calling?";
+        if (e === "back")
+          return;
+        if (L)
+          this.say(L, ctx);
+      };
+      DoormanView2.prototype.backdrop = function(g, t, ctx) {
+        var fy = this.top + 22;
+        for (var x = 0; x < g.cols; x++)
+          g.put(x, fy, UPPER, FLOOR, 0);
+        for (var y = fy + 1; y < g.rows - 2; y++)
+          g.fill(0, y, g.cols, 1, SHADE_M, rgb(40, 36, 46));
+        void t;
+        void ctx;
+      };
+      DoormanView2.prototype.drawScene = function(s, t, ctx) {
+        var core = ctx.core, full = this.full(), modem = this.still(), age = core.evAge(), succ = this.successAge();
+        var openW = succ > 0.6 && !modem ? Math.min(12, Math.floor((succ - 0.6) * 10)) : core.mode === "success" && modem ? 12 : 0;
+        for (var fx = 0; fx < SCENE_W; fx++)
+          s.put(fx, 22, UPPER, mix(FLOOR, WARM, openW / 12 * Math.max(0, 1 - Math.abs(fx - 69) / 40)), 0);
+        this.setLayer(s, "door");
+        s.box(63, 3, 14, 19, rgb(120, 85, 40), 0, true);
+        s.fill(64, 4, 12, 17, FULL, WARM);
+        s.fill(64 + openW, 4, 12 - openW, 17, SHADE_M, rgb(96, 62, 30));
+        if (openW < 10)
+          s.put(73, 12, SQUARE, rgb(255, 225, 120));
+        this.setLayer(s, "doorman");
+        var tip = succ > 0.2 && succ < 1.6 ? 1 : 0;
+        s.fill(10, 3 - tip, 9, 1, LOWER, HAT);
+        s.fill(10, 4 - tip, 9, 1, FULL, HAT);
+        s.fill(10, 5 - tip, 9, 1, FULL, BAND);
+        s.fill(7, 6 - tip, 15, 1, UPPER, HAT);
+        s.fill(9, 7, 11, 6, FULL, SKIN);
+        s.put(8, 9, RIGHT, EAR);
+        s.put(20, 9, LEFT, EAR);
+        s.put(8, 10, RIGHT, EAR);
+        s.put(20, 10, LEFT, EAR);
+        var typing = (core.ev === "key" || core.ev === "back") && age < 1.2;
+        var look = typing ? 2 : full ? [1, 0, 1, 2][Math.floor(t / 1.7) % 4] : 1;
+        var blinking = full && t % 3.7 < 0.15 || core.ev === "badpass" && age < 0.2 && !modem;
+        for (var e = 0; e < 2; e++) {
+          var ex = e ? 16 : 10;
+          for (var i = 0; i < 3; i++)
+            s.put(ex + i, 9, blinking ? LOWER : FULL, blinking ? EAR : 15, SKIN);
+          if (!blinking)
+            s.put(ex + look, 9, FULL, rgb(40, 30, 30));
+        }
+        var sad = (core.ev === "badpass" || core.ev === "notfound" || core.ev === "locked") && age < 2.5;
+        var mood = core.mode === "success" ? "smile" : sad ? "frown" : core.ev === "found" && age < 2 ? "smile" : "flat";
+        s.text(12, 11, mood === "smile" ? UPPER + LOWER + LOWER + LOWER + UPPER : mood === "frown" ? LOWER + UPPER + UPPER + UPPER + LOWER : LOWER + LOWER + LOWER + LOWER + LOWER, rgb(120, 60, 60), SKIN);
+        s.fill(12, 13, 5, 1, FULL, rgb(60, 45, 45));
+        s.fill(6, 14, 17, 8, FULL, SUIT);
+        s.fill(7, 14, 2, 8, FULL, LAPEL);
+        s.fill(20, 14, 2, 8, FULL, LAPEL);
+        for (var r = 0; r < 4; r++)
+          s.fill(13 - (r < 1 ? 1 : 0), 14 + r, r < 1 ? 5 : 3 - (r > 2 ? 2 : 0), 1, FULL, 15);
+        s.text(13, 14, TRI_RIGHT + SQUARE + TRI_LEFT, 12, 15);
+        s.put(14, 17, DOT, 0, 15);
+        s.put(14, 19, DOT, 15, SUIT);
+        s.put(14, 21, DOT, 15, SUIT);
+        this.setLayer(s, "scene");
+        var shown = full ? Math.floor((ctx.rt.clock.now() - this.lineAt) / 1e3 * 45) : this.line.length;
+        var lines = wrap(this.line.substr(0, shown), 30);
+        var bh = Math.max(3, lines.length + 2);
+        s.fill(27, 5, 32, bh - 2, " ", 7, 0);
+        s.box(26, 4, 34, bh, 15, 0);
+        s.put(25, 6, TRI_LEFT, 15);
+        for (var l = 0; l < lines.length; l++)
+          s.text(28, 5 + l, lines[l], 15);
+        if (core.mode !== "success") {
+          var pass = core.mode === "password";
+          s.text(31, 13, pass ? "PASSWORD" : "YOUR NAME", 8);
+          s.box(30, 14, 30, 3, pass ? 13 : 11, 0);
+          s.put(60, 15, TRI_RIGHT, pass ? 13 : 11);
+          var val = pass ? mask(core.field.length) : core.field;
+          s.fill(31, 15, 28, 1, " ", 7, 0);
+          s.text(32, 15, val, 15);
+          this.cursorAt(32 + val.length, 15);
+          if (core.msg && !core.panel)
+            s.text(27, 19, core.msg.substr(0, 32), core.msgKind === "bad" ? 12 : core.msgKind === "ok" ? 10 : 11);
+        }
+      };
+      return DoormanView2;
+    })(ComposedView)
+  );
+
+  // build/views/departures.js
+  var FLAPCH = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+  var TILE = rgb(46, 47, 54);
+  var TILE_SPIN = rgb(70, 72, 82);
+  var CREAM = rgb(242, 232, 200);
+  var AMBER = rgb(255, 182, 40);
+  var GREEN = rgb(110, 240, 120);
+  var Flap = (
+    /** @class */
+    (function() {
+      function Flap2(len, rng) {
+        this.len = len;
+        this.rng = rng;
+        this.cur = [];
+        this.tgt = [];
+        this.rem = [];
+        for (var i = 0; i < len; i++) {
+          this.cur.push(" ");
+          this.tgt.push(" ");
+          this.rem.push(0);
+        }
+      }
+      Flap2.prototype.set = function(str, tier, stagger) {
+        str = String(str).toUpperCase();
+        for (var i = 0; i < this.len; i++) {
+          var ch = str.charAt(i) || " ";
+          if (ch === this.tgt[i])
+            continue;
+          this.tgt[i] = ch;
+          this.rem[i] = tier === "static" ? 0 : tier === "lite" ? 1 + Math.floor(this.rng.next() * 2) : 3 + Math.floor(this.rng.next() * 5) + (stagger ? Math.floor(i * stagger) : 0);
+          if (!this.rem[i])
+            this.cur[i] = ch;
+        }
+      };
+      Flap2.prototype.step = function() {
+        for (var i = 0; i < this.len; i++)
+          if (this.rem[i] > 0) {
+            this.rem[i] = this.rem[i] - 1;
+            this.cur[i] = this.rem[i] ? FLAPCH.charAt(Math.floor(this.rng.next() * FLAPCH.length)) : this.tgt[i];
+          }
+      };
+      Flap2.prototype.draw = function(s, x, y, fg, bg, gap) {
+        for (var i = 0; i < this.len; i++)
+          s.put(x + i * (gap ? 2 : 1), y, this.cur[i], this.rem[i] ? rgb(150, 150, 160) : fg, this.rem[i] ? TILE_SPIN : bg);
+      };
+      Flap2.prototype.text = function() {
+        return this.tgt.join("");
+      };
+      return Flap2;
+    })()
+  );
+  var DeparturesView = (
+    /** @class */
+    (function(_super) {
+      __extends(DeparturesView2, _super);
+      function DeparturesView2() {
+        var _this = _super !== null && _super.apply(this, arguments) || this;
+        _this.id = "departures";
+        _this.name = "Departures";
+        _this.weight = 1;
+        _this.tiers = ["full", "lite", "static"];
+        _this.skin = { fg: 14, bg: 0, title: 14, hiFg: 0, hiBg: 3, barFg: 14, dbl: true, upper: true };
+        _this.depth = { bands: ["scene", "rows", "board", "backdrop"], depths: { scene: 0.08, rows: 0.3, board: 0.55, backdrop: 1 } };
+        _this.rows = [];
+        _this.nextLife = 0;
+        _this.lastStep = 0;
+        return _this;
+      }
+      DeparturesView2.prototype.onReset = function(ctx) {
+        var rng = ctx.rt.rng, tier = ctx.tier, b = ctx.rt.board;
+        this.title = new Flap(28, rng);
+        this.clk = new Flap(5, rng);
+        this.rows = [];
+        var online = b.onlineNames(), doors = b.doorNames(), msgs = b.newMessageCount();
+        var h = new Date(ctx.rt.clock.now()).getHours();
+        var times = [0, 5, 10, 25, 30].map(function(m) {
+          return (h < 10 ? "0" : "") + h + ":" + (m < 10 ? "0" : "") + m;
+        });
+        var specs = [
+          [doors[0] || "ARCADE", "N3", ["BOARDING", online.length ? online.length + " IN ARENA" : "OPEN"]],
+          ["CHAT", "N1", [online.length + " ABOARD", Math.max(0, online.length - 1) + " ABOARD"]],
+          ["MESSAGE BOARDS", "--", [msgs + " NEW", msgs + 1 + " NEW"]],
+          [doors[1] || "FILES", "N5", ["DELAYED", "ON TIME"]],
+          [b.name.toUpperCase() + " RADIO", "--", ["ON AIR", "REQUESTS OPEN"]]
+        ];
+        for (var i = 0; i < specs.length; i++) {
+          var sp = specs[i];
+          var r = { t: new Flap(5, rng), d: new Flap(18, rng), g: new Flap(2, rng), m: new Flap(14, rng), alt: 0, remarks: sp[2] };
+          r.t.set(times[i], tier, 0.6);
+          r.d.set(sp[0], tier, 0.6);
+          r.g.set(sp[1], tier);
+          r.m.set(sp[2][0], tier, 0.6);
+          this.rows.push(r);
+        }
+        this.title.set(b.name.toUpperCase() + " DEPARTURES", tier, 0.5);
+        this.nameF = new Flap(14, rng);
+        this.passF = new Flap(10, rng);
+        this.stat = new Flap(30, rng);
+        this.stat.set("CHECK IN BELOW", tier, 0.3);
+        this.nextLife = ctx.rt.clock.now() + 4e3;
+        this.lastStep = 0;
+      };
+      DeparturesView2.prototype.onEvent = function(e, ctx) {
+        var core = ctx.core, tier = ctx.tier;
+        if (e === "success") {
+          this.title.set("WELCOME ABOARD " + core.userName(), tier, 0.4);
+          for (var i = 0; i < this.rows.length; i++)
+            this.rows[i].m.set("DEPARTED", tier, 0.8 + i);
+        }
+        var m = core.msg.replace(/[^A-Za-z0-9 ,.']/g, "");
+        if (e !== "key" && e !== "back" && e !== "panel" && e !== "panelclose")
+          this.stat.set(e === "found" ? "FOUND. PROCEED TO GATE" : m, tier, 0.3);
+      };
+      DeparturesView2.prototype.backdrop = function(g, t, ctx) {
+        for (var y = 0; y < g.rows - 2; y++)
+          for (var x = 0; x < g.cols; x++)
+            if ((x + y) % 11 === 0)
+              g.put(x, y, "\xFA", rgb(36, 36, 44));
+        void t;
+        void ctx;
+      };
+      DeparturesView2.prototype.drawScene = function(s, t, ctx) {
+        var core = ctx.core, tier = ctx.tier, now = ctx.rt.clock.now();
+        if (tier !== "static" && now > this.nextLife && core.mode !== "success") {
+          var r = this.rows[Math.floor(this.rnd() * this.rows.length)];
+          r.alt ^= 1;
+          r.m.set(r.remarks[r.alt], tier);
+          this.nextLife = now + 3e3 + this.rnd() * 4e3;
+        }
+        var nameMode = core.mode !== "password" && core.mode !== "success";
+        var quick = tier === "static" ? "static" : "lite";
+        this.nameF.set(nameMode ? core.field : core.userName(), quick);
+        this.passF.set(core.mode === "password" ? mask(core.field.length) : core.mode === "success" ? "**********" : "", quick);
+        this.clk.set(clock(now), tier);
+        if (t - this.lastStep >= 0.1 || tier === "static") {
+          this.lastStep = t;
+          this.title.step();
+          this.clk.step();
+          this.nameF.step();
+          this.passF.step();
+          this.stat.step();
+          for (var i = 0; i < this.rows.length; i++) {
+            var r = this.rows[i];
+            r.t.step();
+            r.d.step();
+            r.g.step();
+            r.m.step();
+          }
+        }
+        this.setLayer(s, "board");
+        s.box(0, 0, SCENE_W, SCENE_H, 8, 0, true);
+        this.title.draw(s, 3, 1, AMBER, 0);
+        this.clk.draw(s, SCENE_W - 9, 1, AMBER, 0);
+        s.text(3, 3, "TIME", 3);
+        s.text(11, 3, "DESTINATION", 3);
+        s.text(32, 3, "GATE", 3);
+        s.text(40, 3, "REMARKS", 3);
+        s.fill(1, 4, SCENE_W - 2, 1, H_LINE, 8);
+        this.setLayer(s, "rows");
+        for (var j = 0; j < this.rows.length; j++) {
+          var row = this.rows[j], y = 5 + j * 2;
+          s.fill(3, y, 5, 1, " ", 7, TILE);
+          s.fill(11, y, 18, 1, " ", 7, TILE);
+          s.fill(32, y, 2, 1, " ", 7, TILE);
+          s.fill(40, y, 14, 1, " ", 7, TILE);
+          row.t.draw(s, 3, y, AMBER, TILE);
+          row.d.draw(s, 11, y, CREAM, TILE);
+          row.g.draw(s, 32, y, AMBER, TILE);
+          var dep = row.m.text().replace(/\s+$/, "") === "DEPARTED";
+          row.m.draw(s, 40, y, dep ? GREEN : AMBER, TILE);
+        }
+        this.setLayer(s, "board");
+        s.fill(1, 15, SCENE_W - 2, 1, H_DOUBLE, 8);
+        s.put(0, 15, T_LEFT_D, 8);
+        s.put(SCENE_W - 1, 15, T_RIGHT_D, 8);
+        this.setLayer(s, "scene");
+        s.text(3, 17, "PASSENGER", 3);
+        for (var a = 0; a < 14; a++)
+          s.put(17 + a * 2, 17, " ", 7, TILE);
+        this.nameF.draw(s, 17, 17, CREAM, TILE, true);
+        if (nameMode)
+          this.cursorAt(17 + Math.min(13, core.field.length) * 2, 17);
+        s.text(3, 19, "BOARDING PASS", 3);
+        for (var b = 0; b < 10; b++)
+          s.put(17 + b * 2, 19, " ", 7, TILE);
+        this.passF.draw(s, 17, 19, core.mode === "success" ? GREEN : AMBER, TILE, true);
+        if (core.mode === "password")
+          this.cursorAt(17 + Math.min(9, core.field.length) * 2, 19);
+        s.text(3, 21, "STATUS", 3);
+        this.stat.draw(s, 17, 21, core.msgKind === "bad" ? 12 : core.msgKind === "ok" ? 10 : 14, 0);
+      };
+      return DeparturesView2;
+    })(ComposedView)
+  );
+
+  // build/views/vault.js
+  var STEEL_HI = rgb(120, 126, 140);
+  var STEEL_LO = rgb(28, 30, 38);
+  var VaultView = (
+    /** @class */
+    (function(_super) {
+      __extends(VaultView2, _super);
+      function VaultView2() {
+        var _this = _super !== null && _super.apply(this, arguments) || this;
+        _this.id = "vault";
+        _this.name = "Vault";
+        _this.weight = 1;
+        _this.tiers = ["full", "lite", "static"];
+        _this.skin = { fg: 14, bg: 0, title: 14, hiFg: 0, hiBg: 6, barFg: 7, dbl: true };
+        _this.depth = { bands: ["scene", "tumblers", "dial", "backdrop"], depths: { scene: 0.08, tumblers: 0.3, dial: 0.6, backdrop: 1 } };
+        _this.ang = 0;
+        _this.target = 0;
+        _this.tmp = new Grid(SCENE_W, SCENE_H);
+        return _this;
+      }
+      VaultView2.prototype.onReset = function() {
+        this.ang = 0;
+        this.target = 0;
+      };
+      VaultView2.prototype.onEvent = function(e) {
+        if (e === "key")
+          this.target += 0.42;
+        if (e === "back")
+          this.target -= 0.42;
+        if (e === "found")
+          this.target += Math.PI;
+        if (e === "success")
+          this.target += Math.PI * 4;
+      };
+      VaultView2.prototype.backdrop = function(g, t, ctx) {
+        for (var y = 0; y < g.rows - 2; y += 4)
+          for (var x = 0; x < g.cols; x += 8)
+            g.put(x, y, DOT, rgb(40, 42, 52));
+        void t;
+        void ctx;
+      };
+      VaultView2.prototype.drawScene = function(s, t, ctx) {
+        var core = ctx.core, full = this.full(), modem = this.still();
+        var shake = core.ev === "badpass" && core.evAge() < 0.5 && !modem ? Math.sin(core.evAge() * 50) * 0.12 : 0;
+        this.ang = full ? this.ang + (this.target - this.ang) * 0.18 + 3e-3 : this.target;
+        s.text(2, 0, this.boardName(), 13);
+        s.text(SCENE_W - 7, 0, clock(ctx.rt.clock.now()), 8);
+        var cx = 40, cy = 9, rx = 19, ry = 8;
+        this.setLayer(s, "dial");
+        if (!modem) {
+          for (var fy = cy - ry; fy <= cy + ry; fy++)
+            for (var fx = cx - rx - 1; fx <= cx + rx + 1; fx++) {
+              var nx = (fx - cx) / (rx + 1), ny = (fy - cy) / (ry + 0.5);
+              if (nx * nx + ny * ny <= 1)
+                s.put(fx, fy, " ", 7, mix(STEEL_HI, STEEL_LO, (nx + ny + 2) / 4));
+            }
+          for (var a = 0; a < Math.PI * 2; a += 0.02)
+            s.put(cx + Math.cos(a) * (rx + 2), cy + Math.sin(a) * (ry + 1), SHADE_D, rgb(70, 74, 86), 0);
+          var ticks = 50;
+          for (var k = 0; k < ticks; k++) {
+            var aa = this.ang + shake + k * Math.PI * 2 / ticks - Math.PI / 2;
+            var x = cx + Math.cos(aa) * rx, y = cy + Math.sin(aa) * ry;
+            if (k % 5 === 0)
+              s.text(Math.round(x) - (k ? 1 : 0), y, String(k * 2), 14);
+            else
+              s.put(x, y, DOT, 7);
+          }
+          for (var sp = 0; sp < 3; sp++) {
+            var sa = this.ang * 1.6 + shake + sp * Math.PI * 2 / 3;
+            for (var r = 0.25; r < 0.72; r += 0.09)
+              s.put(cx + Math.cos(sa) * rx * r, cy + Math.sin(sa) * ry * r, r > 0.6 ? SQUARE : DOT, r > 0.6 ? 15 : 8);
+          }
+          s.text(cx - 1, cy, "(" + SQUARE + ")", 15);
+          s.put(cx, cy - ry - 2, TRI_DOWN, 12);
+        } else {
+          var open = core.mode === "success" ? 1 : 0;
+          s.text(36, 4 - open, LOWER + UPPER + UPPER + UPPER + LOWER, 7);
+          s.text(36, 5 - open, FULL + "   " + FULL, 7);
+          s.fill(34, 6, 11, 1, LOWER, 14);
+          s.fill(34, 7, 11, 5, FULL, 6);
+          s.fill(34, 12, 11, 1, UPPER, 6);
+          s.put(39, 8, LOWER, 0, 6);
+          s.put(39, 9, FULL, 0, 6);
+          s.put(39, 10, FULL, 0, 6);
+        }
+        this.setLayer(s, "scene");
+        var nameMode = this.nameMode();
+        s.text(13, 20, "ACCOUNT", 8);
+        s.text(23, 20, nameMode ? core.field : core.userName(), nameMode ? 11 : 15);
+        if (nameMode)
+          this.cursorAt(23 + core.field.length, 20);
+        this.setLayer(s, "tumblers");
+        s.text(13, 22, "TUMBLERS", 8);
+        var plen = core.mode === "password" ? core.field.length : core.mode === "success" ? 12 : 0;
+        if (core.mode === "password")
+          this.cursorAt(23 + Math.min(11, plen) * 3, 22);
+        var bad = core.ev === "badpass" && core.evAge() < 0.8;
+        for (var i = 0; i < 12; i++) {
+          var lit = i < plen, rising = full && lit && i === plen - 1 && core.ev === "key" && core.evAge() < 0.15;
+          var glow = lit ? Math.min(1, 0.55 + (plen - i) * 0.06) : 0;
+          var col = core.mode === "success" ? rgb(255, 240, 160) : bad ? rgb(230, 60, 60) : lit ? mix(rgb(255, 200, 80), rgb(255, 255, 230), glow - 0.55) : rgb(70, 56, 38);
+          s.put(23 + i * 3, 22, lit && !rising ? FULL : LOWER, bad && !lit ? rgb(120, 40, 40) : col);
+          s.put(23 + i * 3, 21, lit && !rising ? LOWER : " ", col);
+        }
+        this.setLayer(s, "scene");
+        if (core.msg)
+          s.center(19, core.msg, msgColor(core));
+        if (core.mode === "success" && !modem) {
+          var age = core.modeAge();
+          if (age > 0.9) {
+            var off = Math.min(42, Math.floor(Math.pow((age - 0.9) / 1.2, 2) * 42));
+            this.splitReveal(s, off, core.userName());
+          }
+        }
+        void blink;
+        void SHADE_L;
+      };
+      VaultView2.prototype.splitReveal = function(s, off, who) {
+        var tmp = this.tmp;
+        tmp.copyFrom(s);
+        s.clear(-1);
+        for (var y = 0; y < SCENE_H; y++)
+          for (var gx = 40 - off; gx < 40 + off; gx++)
+            s.put(gx, y, y % 2 ? SHADE_D : FULL, mix(rgb(255, 215, 90), rgb(130, 80, 10), Math.abs(gx - 40) / 42), 0);
+        var w = "WELCOME BACK, " + who.toUpperCase();
+        if (off > w.length / 2 + 2)
+          s.text(40 - Math.floor(w.length / 2), 12, w, 0, 6);
+        for (var y = 0; y < SCENE_H; y++)
+          for (var x = 0; x < SCENE_W; x++) {
+            var i = y * SCENE_W + x;
+            if (tmp.bg[i] < 0)
+              continue;
+            var nx = x < 40 ? x - off : x + off;
+            if (nx >= 0 && nx < SCENE_W)
+              s.put(nx, y, tmp.ch[i], tmp.fg[i], tmp.bg[i]);
+          }
+      };
+      return VaultView2;
+    })(ComposedView)
+  );
+
+  // build/views/tuner.js
+  var BANDS = [["CHAT", 9], ["DOORS", 22], ["MAIL", 35], ["RADIO", 48], ["ART", 61]];
+  var WOOD = rgb(112, 70, 34);
+  var BACKLIT = rgb(248, 234, 192);
+  var INK = rgb(80, 58, 28);
+  var NOISE_CHARS = [SHADE_L, SHADE_M, SHADE_D, DOT];
+  var TunerView = (
+    /** @class */
+    (function(_super) {
+      __extends(TunerView2, _super);
+      function TunerView2() {
+        var _this = _super !== null && _super.apply(this, arguments) || this;
+        _this.id = "tuner";
+        _this.name = "Tuner";
+        _this.weight = 1;
+        _this.tiers = ["full", "lite", "static"];
+        _this.skin = { fg: 6, bg: 0, title: 14, hiFg: 0, hiBg: 6, barFg: 14, dbl: true };
+        _this.depth = { bands: ["scene", "needle", "dial", "cabinet", "backdrop"], depths: { scene: 0.08, needle: 0.2, dial: 0.45, cabinet: 0.7, backdrop: 1 } };
+        _this.needle = 8;
+        return _this;
+      }
+      TunerView2.prototype.onReset = function() {
+        this.needle = 8;
+      };
+      TunerView2.prototype.backdrop = function(g, t, ctx) {
+        var shelf = this.top + 23;
+        if (shelf < g.rows - 2)
+          for (var y = shelf; y < g.rows - 2; y++)
+            g.fill(0, y, g.cols, 1, y === shelf ? LOWER : FULL, mix(WOOD, rgb(40, 24, 10), 0.6));
+        void t;
+        void ctx;
+      };
+      TunerView2.prototype.drawScene = function(s, t, ctx) {
+        var core = ctx.core, full = this.full(), modem = this.still(), succ = this.successAge();
+        var len = core.field.length, nameMode = core.mode !== "password" && core.mode !== "success";
+        var target = succ > 0 ? 50 : nameMode ? 8 + len * 2.2 : 30 + len * 2.4;
+        this.needle = full ? this.needle + (target - this.needle) * 0.2 : target;
+        var noise = succ > 0 ? 0 : core.ev === "badpass" && core.evAge() < 0.9 ? 1 : nameMode ? Math.max(0.35, 0.95 - len * 0.06) : Math.max(0.1, 0.5 - len * 0.07);
+        this.setLayer(s, "cabinet");
+        for (var wy = 1; wy < 23; wy++)
+          for (var wx = 2; wx < 78; wx++) {
+            var g = (wx * 7 + wy * 13) % 7 / 7;
+            s.put(wx, wy, FULL, mix(WOOD, rgb(80, 46, 20), g * 0.6));
+          }
+        s.fill(4, 2, 72, 20, " ", 7, 0);
+        s.text(5, 2, this.boardName(), rgb(255, 215, 120));
+        s.text(6 + this.boardName().length, 2, "SIX-BAND RECEIVER", rgb(150, 110, 60));
+        s.put(72, 2, SQUARE, succ > 0 ? 12 : 4);
+        s.text(66, 2, "ON AIR", succ > 0 ? 12 : 8);
+        this.setLayer(s, "dial");
+        s.fill(6, 5, 68, 4, " ", 7, BACKLIT);
+        s.box(5, 4, 70, 6, rgb(190, 150, 80), 0);
+        for (var x = 7; x < 73; x++)
+          s.put(x, 5, x % 4 === 0 ? V_LINE : DOT, INK, BACKLIT);
+        for (var f = 0; f <= 10; f++)
+          s.text(7 + f * 6 + (f > 5 ? -1 : 0), 6, String(88 + f * 2), INK, BACKLIT);
+        for (var b = 0; b < BANDS.length; b++)
+          s.text(BANDS[b][1], 8, BANDS[b][0], rgb(40, 100, 160), BACKLIT);
+        this.setLayer(s, "needle");
+        var nx = Math.round(7 + this.needle);
+        for (var ny = 5; ny < 9; ny++) {
+          s.put(nx, ny, V_LINE, rgb(220, 30, 30), BACKLIT);
+          if (nx + 1 < 73)
+            s.put(nx + 1, ny, V_LINE, rgb(220, 205, 165), BACKLIT);
+        }
+        s.put(nx, 4, TRI_DOWN, rgb(220, 30, 30));
+        this.setLayer(s, "dial");
+        s.box(5, 11, 50, 7, 2, 0);
+        s.curAmbient = true;
+        for (var sx = 6; sx < 54; sx++) {
+          var phase = modem ? sx * 0.45 : sx * 0.45 - t * 7;
+          var wy = 14 + Math.round(Math.sin(phase) * 2 * (1 - noise * 0.6));
+          if (!modem) {
+            var gy = 14 + Math.round(Math.sin(phase - 0.35) * 2 * (1 - noise * 0.6));
+            s.put(sx, gy, SHADE_M, rgb(20, 90, 36));
+          }
+          if (this.rnd() > noise || modem)
+            s.put(sx, wy, FULL, succ > 0 ? rgb(120, 255, 140) : rgb(60, 220, 90));
+          if (!modem && this.rnd() < noise)
+            s.put(sx, 12 + Math.floor(this.rnd() * 5), NOISE_CHARS[Math.floor(this.rnd() * 4)], 8);
+        }
+        s.curAmbient = false;
+        var bars = Math.round((1 - noise) * 10);
+        s.text(58, 12, "SIGNAL", 8);
+        for (var m = 0; m < 10; m++)
+          s.put(58 + m, 13, m < bars ? FULL : LOWER, m < bars ? hsv(40 + m * 8, 0.9, 1) : rgb(70, 60, 50));
+        s.text(58, 15, "TUNE", 8);
+        s.text(66, 15, "VOL", 8);
+        var ka = this.needle / 6;
+        s.text(58, 16, "(" + "|/-\\".charAt(Math.floor(ka) % 4) + ")", 15);
+        s.text(66, 16, "(" + (succ > 0 ? "/" : "-") + ")", 15);
+        this.setLayer(s, "scene");
+        s.text(6, 19, "CALL SIGN", 8);
+        s.text(17, 19, nameMode ? core.field.substr(0, 20) : core.userName(), nameMode ? 11 : 15);
+        if (nameMode)
+          this.cursorAt(17 + Math.min(20, core.field.length), 19);
+        s.text(40, 19, "CODE", 8);
+        s.text(46, 19, core.mode === "password" ? mask(Math.min(20, core.field.length)) : succ > 0 ? "LOCKED" : "", succ > 0 ? 10 : 13);
+        if (core.mode === "password")
+          this.cursorAt(46 + Math.min(20, core.field.length), 19);
+        if (core.msg)
+          s.text(6, 20, core.msg.substr(0, 66), msgColor(core));
+        void SCENE_W;
+      };
+      return TunerView2;
+    })(ComposedView)
+  );
+
+  // build/views/arcade.js
+  var RANKS = ["1ST", "2ND", "3RD", "4TH", "5TH", "6TH", "7TH", "8TH"];
+  var ArcadeView = (
+    /** @class */
+    (function(_super) {
+      __extends(ArcadeView2, _super);
+      function ArcadeView2() {
+        var _this = _super !== null && _super.apply(this, arguments) || this;
+        _this.id = "arcade";
+        _this.name = "High Score";
+        _this.weight = 1;
+        _this.tiers = ["full", "lite", "static"];
+        _this.skin = { fg: 12, bg: 0, title: 14, hiFg: 15, hiBg: 4, barFg: 11, upper: true };
+        _this.depth = { bands: ["scene", "logo", "table", "backdrop"], depths: { scene: 0.08, logo: 0.15, table: 0.45, backdrop: 1 } };
+        _this.scores = [];
+        _this.stars = [];
+        return _this;
+      }
+      ArcadeView2.prototype.onReset = function(ctx) {
+        this.scores = ctx.rt.board.topCallers().slice(0, 6);
+        if (!this.scores.length)
+          this.scores = [{ name: "SYSOP", score: 1e3 }];
+        this.stars = [];
+        for (var i = 0; i < Math.floor(ctx.size.cols * ctx.size.rows / 30); i++)
+          this.stars.push([Math.floor(this.rnd() * ctx.size.cols), Math.floor(this.rnd() * (ctx.size.rows - 2)), this.rnd()]);
+      };
+      ArcadeView2.prototype.backdrop = function(g, t) {
+        var full = this.full();
+        for (var i = 0; i < this.stars.length; i++) {
+          var st = this.stars[i];
+          var tw = full ? Math.sin(t * 2 + st[2] * 30) > 0.6 : st[2] > 0.7;
+          g.put(st[0], st[1], st[2] > 0.85 ? "*" : ".", tw ? 15 : 8);
+        }
+      };
+      ArcadeView2.prototype.drawScene = function(s, t, ctx) {
+        var core = ctx.core, full = this.full(), modem = this.still(), succ = this.successAge();
+        var top = this.scores[0] ? this.scores[0].score : 0;
+        s.text(3, 0, "1UP", 12);
+        s.text(7, 0, "000000", 15);
+        s.text(34, 0, "HI SCORE", 12);
+        s.text(43, 0, padLeft(String(top), 6, "0"), 15);
+        s.text(SCENE_W - 10, 0, "NODE " + ctx.rt.board.nodeNum, 12);
+        this.setLayer(s, "logo");
+        var word = this.boardName().substr(0, 12), lx = Math.floor((SCENE_W - bigWordWidth(word)) / 2);
+        bigWord(s, word, lx, 2, function(x, y2) {
+          return modem ? 14 : mix(rgb(255, 90, 220), rgb(90, 210, 255), ((y2 - 2) / 5 + (full ? t * 0.4 % 1 : 0)) % 1);
+        });
+        this.setLayer(s, "table");
+        s.center(8, "HIGH SCORES", full && !blink(t, 1) ? 11 : 14);
+        var me = core.mode === "password" || core.mode === "success", myName = core.userName().toUpperCase().substr(0, 10);
+        var rows = this.scores.slice();
+        if (me)
+          rows.push({ name: myName, score: succ > 0 ? top + 1790 : 0 });
+        rows.sort(function(a, b) {
+          return b.score - a.score;
+        });
+        for (var i = 0; i < rows.length && i < 7; i++) {
+          var r = rows[i], y = 10 + i, mine = me && r.name === myName;
+          var col = mine ? blink(t, 4) || modem ? 15 : 13 : modem ? [14, 11, 10, 13, 12, 9][i % 6] : hsv(i * 48 + (full ? t * 70 : 0), 0.75, 1);
+          s.text(24, y, RANKS[i], col);
+          s.text(30, y, r.name.toUpperCase().substr(0, 12), col);
+          s.text(44, y, mine && succ < 0 ? "------" : padLeft(String(r.score), 6, "0"), col);
+        }
+        this.setLayer(s, "scene");
+        if (succ > 0) {
+          s.fill(14, 17, 52, 3, " ", 15, 5);
+          s.center(18, "PLAYER 1  READY", full && blink(succ, 6) ? 14 : 15, 5);
+          return;
+        }
+        var nameMode = core.mode !== "password";
+        s.text(14, 17, "ENTER YOUR NAME", nameMode ? 11 : 8);
+        var name = nameMode ? core.field : core.userName();
+        for (var k = 0; k < 10; k++)
+          s.put(32 + k * 2, 17, (name.charAt(k) || "_").toUpperCase(), name.charAt(k) ? 15 : 8);
+        s.text(14, 19, "SECRET CODE", nameMode ? 8 : 11);
+        var bad = core.ev === "badpass" && core.evAge() < 0.8;
+        for (var p = 0; p < 10; p++)
+          s.put(32 + p * 2, 19, !nameMode && p < core.field.length ? "*" : "_", bad ? 12 : !nameMode && p < core.field.length ? 13 : 8);
+        var cur = Math.min(9, core.field.length);
+        this.cursorAt(32 + cur * 2, nameMode ? 17 : 19);
+        if (core.msg)
+          s.center(21, core.msg.toUpperCase().substr(0, 76), core.msgKind === "ok" ? 10 : core.msgKind === "bad" ? 12 : 11);
+        s.text(3, 22, "CREDIT 01", 15);
+        s.text(SCENE_W - 14, 22, "PRESS ENTER", full && !blink(t, 1.5) ? 0 : 14);
+        void UPPER;
+      };
+      return ArcadeView2;
+    })(ComposedView)
+  );
+
+  // build/views/stack.js
+  var COLORS = [rgb(232, 72, 72), rgb(244, 204, 60), rgb(84, 222, 104), rgb(70, 212, 232), rgb(96, 122, 255), rgb(224, 92, 232)];
+  var StackView = (
+    /** @class */
+    (function(_super) {
+      __extends(StackView2, _super);
+      function StackView2() {
+        var _this = _super !== null && _super.apply(this, arguments) || this;
+        _this.id = "stack";
+        _this.name = "Stack";
+        _this.weight = 1;
+        _this.tiers = ["full", "lite", "static"];
+        _this.skin = { fg: 9, bg: 0, title: 11, hiFg: 15, hiBg: 1, barFg: 9, dbl: true };
+        _this.depth = { bands: ["scene", "falling", "blocks", "well", "backdrop"], depths: { scene: 0.08, falling: 0.15, blocks: 0.45, well: 0.7, backdrop: 1 } };
+        _this.spawn = [];
+        _this.clearing = null;
+        _this.lastPass = "";
+        return _this;
+      }
+      StackView2.prototype.onReset = function() {
+        this.spawn = [];
+        this.clearing = null;
+        this.lastPass = "";
+      };
+      StackView2.prototype.onEvent = function(e, ctx) {
+        var core = ctx.core, now = ctx.rt.clock.now();
+        if (e === "key")
+          this.spawn[core.field.length - 1] = now;
+        if (e === "found" || e === "badpass" || e === "notfound" || e === "locked" || e === "new" || e === "success") {
+          this.clearing = { kind: e, at: now, text: e === "found" || e === "notfound" || e === "new" ? core.lastName : this.lastPass };
+          this.spawn = [];
+        }
+      };
+      StackView2.prototype.block = function(s, x, y, ch, col) {
+        var rgbCol = isRgb(col), lit = rgbCol ? mix(col, rgb(255, 255, 255), 0.45) : 15, dark = rgbCol ? mix(col, rgb(0, 0, 0), 0.55) : col === 8 ? 0 : 8;
+        s.fill(x, y, 4, 1, " ", 15, col);
+        s.put(x, y, LEFT, lit, col);
+        s.put(x + 1, y, ch, rgbCol ? rgb(255, 255, 255) : col === 15 || col === 14 ? 0 : 15, col);
+        s.fill(x, y + 1, 4, 1, UPPER, dark);
+      };
+      StackView2.prototype.backdrop = function(g, t, ctx) {
+        for (var y = 1; y < g.rows - 2; y += 2)
+          for (var x = 0; x < g.cols; x += 4)
+            g.put(x, y, "\xFA", rgb(30, 34, 60));
+        void t;
+        void ctx;
+      };
+      StackView2.prototype.drawScene = function(s, t, ctx) {
+        var core = ctx.core, full = this.full(), modem = this.still(), fall = full ? 0.45 : 0.25, now = ctx.rt.clock.now();
+        if (core.mode === "password")
+          this.lastPass = core.field;
+        s.text(3, 1, this.boardName(), 13);
+        this.setLayer(s, "well");
+        s.fill(28, 1, 24, 21, " ", 7, 0);
+        for (var y = 1; y < 22; y++) {
+          s.put(27, y, V_DOUBLE, 8);
+          s.put(52, y, V_DOUBLE, 8);
+        }
+        s.fill(27, 22, 26, 1, H_DOUBLE, 8);
+        s.put(27, 22, BL_D, 8);
+        s.put(52, 22, BR_D, 8);
+        var pass = core.mode === "password";
+        var str = core.mode === "success" ? "" : pass ? mask(core.field.length) : core.field;
+        this.setLayer(s, "blocks");
+        for (var i = 0; i < str.length && i < 30; i++) {
+          var col = i % 6, row = Math.floor(i / 6), ty = 20 - row * 2;
+          var sp = this.spawn[i] || 0, q = modem ? 1 : Math.min(1, (now - sp) / 1e3 / fall);
+          var yy = Math.round(1 + (ty - 1) * q * q);
+          if (q < 1)
+            this.setLayer(s, "falling");
+          else
+            this.setLayer(s, "blocks");
+          this.block(s, 28 + col * 4, yy, str.charAt(i).toUpperCase(), pass ? 5 : COLORS[(i + row) % 6]);
+        }
+        this.setLayer(s, "blocks");
+        var c = this.clearing;
+        if (c && !modem) {
+          var age = (now - c.at) / 1e3, bad = c.kind === "badpass" || c.kind === "locked" || c.kind === "notfound";
+          var txt = c.kind === "badpass" || c.kind === "locked" || c.kind === "success" ? mask(c.text.length) : c.text;
+          if (age < 0.9)
+            for (var k = 0; k < txt.length && k < 30; k++) {
+              var cc = k % 6, rr = Math.floor(k / 6);
+              var by = 20 - rr * 2;
+              if (bad) {
+                by += Math.floor(age * age * 30);
+                if (by > 21)
+                  continue;
+                this.block(s, 28 + cc * 4, by, txt.charAt(k).toUpperCase(), 8);
+              } else
+                this.block(s, 28 + cc * 4, by, txt.charAt(k).toUpperCase(), blink(age, 8) ? 15 : 14);
+            }
+        }
+        if (core.mode === "success") {
+          var sa = core.modeAge();
+          for (var ln = 0; ln < 10; ln++) {
+            var lc = COLORS[(ln + Math.floor(sa * 6)) % 6];
+            if (sa > 0.4 + ln * 0.12)
+              s.fill(28, 20 - ln * 2, 24, 2, ln % 2 ? LOWER : FULL, lc, 0);
+          }
+          if (sa > 1.6)
+            s.text(31, 11, " WELCOME BACK ", 0, 7);
+        }
+        this.setLayer(s, "scene");
+        var nameMode = core.mode !== "password" && core.mode !== "success";
+        s.text(3, 4, "PLAYER", 8);
+        s.text(3, 5, nameMode ? core.field.substr(0, 22) : core.userName(), nameMode ? 11 : 15);
+        if (nameMode)
+          this.cursorAt(3 + Math.min(22, core.field.length), 5);
+        s.text(3, 8, "CODE", 8);
+        s.text(3, 9, pass ? mask(Math.min(22, core.field.length)) : "", 13);
+        if (pass)
+          this.cursorAt(3 + Math.min(22, core.field.length), 9);
+        if (core.msg) {
+          var lines = wrap(core.msg, 22);
+          for (var l = 0; l < lines.length && l < 6; l++)
+            s.text(3, 12 + l, lines[l], msgColor(core));
+        }
+        s.text(56, 4, "NEXT", 8);
+        this.block(s, 56, 5, "?", full && blink(t, 1) ? 13 : 5);
+        s.text(56, 9, "LEVEL", 8);
+        s.text(56, 10, (ctx.rt.board.nodeNum < 10 ? "0" : "") + ctx.rt.board.nodeNum, 15);
+        s.text(56, 12, "ONLINE", 8);
+        s.text(56, 13, (ctx.rt.board.onlineNames().length < 10 ? "0" : "") + ctx.rt.board.onlineNames().length, 15);
+        s.text(56, 15, "TRIES", 8);
+        s.text(56, 16, String(Math.max(0, core.opts.maxTries - core.attempts)), 15);
+        void SCENE_W;
+      };
+      return StackView2;
+    })(ComposedView)
+  );
+
+  // build/views/orbit.js
+  var OrbitView = (
+    /** @class */
+    (function(_super) {
+      __extends(OrbitView2, _super);
+      function OrbitView2() {
+        var _this = _super !== null && _super.apply(this, arguments) || this;
+        _this.id = "orbit";
+        _this.name = "Orbit";
+        _this.weight = 1;
+        _this.tiers = ["full", "lite"];
+        _this.skin = { fg: 5, bg: 0, title: 13, hiFg: 15, hiBg: 5, barFg: 11 };
+        _this.depth = { bands: ["scene", "front", "card", "back", "backdrop"], depths: { scene: 0.08, front: 0.2, card: 0.35, back: 0.8, backdrop: 1 } };
+        _this.tags = [];
+        _this.joinT = 0;
+        _this.chat = [];
+        return _this;
+      }
+      OrbitView2.prototype.onReset = function(ctx) {
+        var names = ctx.rt.board.onlineNames().slice(0, 8);
+        if (!names.length)
+          names.push("nobody yet");
+        this.tags = names.map(function(n, i) {
+          return { n: n, ph: i * (Math.PI * 2 / names.length), sp: 0.18 + i % 3 * 0.05 };
+        });
+        var b = ctx.rt.board;
+        this.chat = [
+          "<" + (names[0] || "sysop") + "> anyone around tonight?",
+          "<" + (names[1] || names[0] || "sysop") + "> " + b.name.toLowerCase() + " radio has the good stuff on",
+          "<" + (names[2] || names[0] || "sysop") + "> new art in the archive",
+          "<" + (names[3] || names[0] || "sysop") + "> brb, kettle",
+          "<" + (names[4] || names[0] || "sysop") + "> " + b.newMessageCount() + " new on the boards"
+        ];
+        this.joinT = 0;
+      };
+      OrbitView2.prototype.onEvent = function(e, ctx) {
+        if (e === "success")
+          this.joinT = ctx.rt.clock.now();
+      };
+      OrbitView2.prototype.backdrop = function(g, t, ctx) {
+        var full = this.full();
+        g.curAmbient = true;
+        for (var c = 0; c < this.chat.length; c++) {
+          var line = this.chat[c];
+          var row = [1, 2, 3, g.rows - 5, g.rows - 4][c], len = line.length + 30;
+          var x = full ? g.cols - Math.floor((t * (3 + c) + c * 23) % (g.cols + len)) : c % 2 ? g.cols - line.length - 2 : 2;
+          g.text(x, row, line, 8);
+        }
+        void ctx;
+      };
+      OrbitView2.prototype.drawScene = function(s, t, ctx) {
+        var core = ctx.core, now = ctx.rt.clock.now();
+        var cx = 40, cy = 11, rx = 31, ry = 6;
+        this.setLayer(s, "back");
+        for (var a = 0; a < Math.PI * 2; a += 0.05)
+          s.put(cx + Math.cos(a) * rx, cy + Math.sin(a) * ry, DOT, mix(rgb(30, 40, 90), rgb(90, 140, 220), (Math.sin(a) + 1) / 2));
+        var tags = this.tags.slice();
+        var joinAge = core.mode === "success" ? (now - this.joinT) / 1e3 : -1;
+        if (joinAge > 1.3)
+          tags.push({ n: core.userName(), ph: 0, sp: 0.2, me: true, base: this.joinT + 1300 });
+        var pos = tags.map(function(g) {
+          var ang = g.ph + (g.me ? (now - g.base) / 1e3 * g.sp + Math.PI / 2 : t * g.sp);
+          return { g: g, x: cx + Math.cos(ang) * rx, y: cy + Math.sin(ang) * ry, front: Math.sin(ang) > 0 };
+        });
+        var tag = function(p2) {
+          var lab2 = "[" + p2.g.n + "]", k = (p2.y - (cy - ry)) / (2 * ry);
+          s.text(Math.round(p2.x - lab2.length / 2), p2.y, lab2, p2.g.me ? 15 : mix(rgb(40, 90, 120), rgb(140, 245, 255), k));
+        };
+        for (var i = 0; i < pos.length; i++) {
+          var p = pos[i];
+          if (!p.front)
+            tag(p);
+        }
+        this.setLayer(s, "card");
+        var name = this.boardName().split("").join(" ");
+        s.center(10, name, 15);
+        s.center(12, tags.length + " online now", 7);
+        this.setLayer(s, "front");
+        for (var i = 0; i < pos.length; i++) {
+          var p = pos[i];
+          if (p.front)
+            tag(p);
+        }
+        this.setLayer(s, "card");
+        s.box(18, 16, 44, 5, 5, 0);
+        s.fill(19, 17, 42, 3, " ", 7, 0);
+        this.setLayer(s, "scene");
+        var nameMode = core.mode !== "password" && core.mode !== "success";
+        s.text(20, 17, "arriving", 8);
+        s.text(30, 17, nameMode ? core.field : core.userName(), nameMode ? 11 : 15);
+        if (nameMode)
+          this.cursorAt(30 + core.field.length, 17);
+        s.text(20, 18, "key", 8);
+        s.text(30, 18, core.mode === "password" ? mask(core.field.length) : "", 13);
+        if (core.mode === "password")
+          this.cursorAt(30 + core.field.length, 18);
+        if (core.msg)
+          s.text(20, 19, core.msg.substr(0, 40), msgColor(core));
+        if (core.mode === "password" || core.mode === "success" && joinAge <= 1.3) {
+          var lab = "[" + core.userName() + "?]", px = 40, py = 16;
+          if (core.mode === "success") {
+            var q = Math.min(1, joinAge / 1.3);
+            py = 16 - q * (16 - (cy + ry));
+            lab = "[" + core.userName() + "]";
+          }
+          if (core.ev === "badpass" && core.evAge() < 0.6)
+            px += Math.sin(core.evAge() * 40) * 1.5;
+          s.text(Math.round(px - lab.length / 2), Math.round(py), lab, core.ev === "badpass" && core.evAge() < 0.8 ? 12 : blink(t, 1.5) ? 13 : 5);
+        }
+        void SCENE_W;
+        void LOWER;
+      };
+      return OrbitView2;
+    })(ComposedView)
+  );
+
+  // build/views/pond.js
+  var PondView = (
+    /** @class */
+    (function(_super) {
+      __extends(PondView2, _super);
+      function PondView2() {
+        var _this = _super !== null && _super.apply(this, arguments) || this;
+        _this.id = "pond";
+        _this.name = "Pond";
+        _this.weight = 1;
+        _this.tiers = ["full", "lite"];
+        _this.skin = { fg: 11, bg: 1, title: 15, hiFg: 0, hiBg: 3, barFg: 11 };
+        _this.depth = { bands: ["scene", "bubbles", "fish", "water", "backdrop"], depths: { scene: 0.08, bubbles: 0.2, fish: 0.5, water: 0.8, backdrop: 1 } };
+        _this.fish = [];
+        _this.rings = [];
+        _this.bubbles = [];
+        return _this;
+      }
+      PondView2.prototype.onReset = function() {
+        this.fish = [{ y: 5, sp: 0.9, dir: 1, col: rgb(255, 150, 40) }, { y: 11, sp: 0.6, dir: -1, col: rgb(255, 80, 70) }, { y: 15, sp: 0.75, dir: 1, col: rgb(240, 205, 70) }, { y: 8, sp: 0.5, dir: -1, col: rgb(230, 240, 250) }, { y: 13, sp: 1.1, dir: 1, col: rgb(80, 220, 200) }];
+        this.rings = [];
+        this.bubbles = [];
+      };
+      PondView2.prototype.onEvent = function(e, ctx) {
+        var now = ctx.rt.clock.now(), core = ctx.core;
+        if (e === "key") {
+          this.rings.push([8 + Math.floor(this.rnd() * 64), 5 + Math.floor(this.rnd() * 11), now]);
+          this.bubbles.push({ x: 10 + Math.floor(this.rnd() * 60), at: now, ch: core.mode === "password" ? "*" : core.field.slice(-1) });
+        }
+        if (e === "badpass")
+          for (var i = 0; i < 4; i++)
+            this.rings.push([10 + Math.floor(this.rnd() * 60), 5 + Math.floor(this.rnd() * 10), now + i * 100]);
+      };
+      PondView2.prototype.waterAt = function(y) {
+        return mix(rgb(24, 96, 128), rgb(4, 28, 60), Math.max(0, Math.min(1, (y - 2) / 16)));
+      };
+      PondView2.prototype.backdrop = function(g, t, ctx) {
+        var full = this.full();
+        for (var y = 0; y < g.rows - 2; y++) {
+          var sy = y - this.top;
+          if (sy < 2) {
+            g.fill(0, y, g.cols, 1, " ", 7, 0);
+            continue;
+          }
+          if (sy >= 19) {
+            g.fill(0, y, g.cols, 1, SHADE_M, rgb(60, 40, 20), 0);
+            continue;
+          }
+          g.fill(0, y, g.cols, 1, " ", 9, this.waterAt(sy));
+        }
+        g.curAmbient = true;
+        for (var w = 0; w < Math.floor(g.cols * 0.6); w++) {
+          var wx = ((w * 17 + Math.floor(full ? t * 2 : 0) * (w % 2 ? 1 : -1)) % g.cols + g.cols) % g.cols, wy = this.top + 3 + w * 7 % 16;
+          if (wy < this.top + 19)
+            g.put(wx, wy, "~", rgb(90, 170, 200));
+        }
+        void ctx;
+      };
+      PondView2.prototype.drawScene = function(s, t, ctx) {
+        var core = ctx.core, full = this.full(), succ = this.successAge(), now = ctx.rt.clock.now();
+        this.setLayer(s, "water");
+        s.text(2, 0, this.boardName(), 10);
+        s.text(SCENE_W - 7, 0, clock(now), 8);
+        var pads = [[6, 4], [62, 6], [20, 15], [70, 15]];
+        for (var i = 0; i < pads.length; i++) {
+          var p = pads[i];
+          s.text(p[0], p[1], LOWER + FULL + FULL + LOWER, rgb(50, 150, 60));
+          s.text(p[0] + 1, p[1] + 1, UPPER + UPPER, rgb(36, 110, 46));
+        }
+        s.put(63, 5, "*", rgb(255, 120, 200));
+        this.rings = this.rings.filter(function(r2) {
+          return now - r2[2] < 1e3;
+        });
+        for (var ri = 0; ri < this.rings.length; ri++) {
+          var r = this.rings[ri], age = (now - r[2]) / 1e3;
+          if (age < 0)
+            continue;
+          var rad = 1 + age * 8;
+          for (var a = 0; a < Math.PI * 2; a += 0.25)
+            s.put(r[0] + Math.cos(a) * rad, r[1] + Math.sin(a) * rad / 2.2, age < 0.5 ? "o" : "\xFA", mix(rgb(200, 240, 255), rgb(90, 170, 200), age));
+        }
+        this.setLayer(s, "fish");
+        for (var f = 0; f < this.fish.length; f++) {
+          var fi = this.fish[f];
+          var fx = void 0, fy = void 0, right = void 0;
+          if (succ > 0) {
+            var ang = f * 1.256 + succ * 1.5, k = Math.min(1, succ);
+            fx = 40 + Math.cos(ang) * 16 * k;
+            fy = 10 + Math.sin(ang) * 5 * k;
+            right = Math.sin(ang) < 0;
+          } else {
+            fx = ((fi.dir > 0 ? t * fi.sp * 6 : -t * fi.sp * 6) + f * 19) % (SCENE_W + 8);
+            if (fx < 0)
+              fx += SCENE_W + 8;
+            fx -= 4;
+            fy = fi.y + Math.round(Math.sin(t + f) * (full ? 1 : 0));
+            right = fi.dir > 0;
+          }
+          s.text(fx, fy, right ? "><>" : "<><", fi.col);
+        }
+        this.setLayer(s, "bubbles");
+        this.bubbles = this.bubbles.filter(function(b) {
+          return now - b.at < 2200;
+        });
+        for (var bi = 0; bi < this.bubbles.length; bi++) {
+          var bb = this.bubbles[bi], by = 17 - (now - bb.at) / 1e3 * 7;
+          if (by > 2)
+            s.text(bb.x, by, "(" + bb.ch + ")", 15);
+        }
+        if (succ > 0.8)
+          s.center(10, " welcome back, " + core.userName() + " ", 15);
+        this.setLayer(s, "scene");
+        s.fill(0, 19, SCENE_W, 1, UPPER, 1, 6);
+        s.fill(0, 20, SCENE_W, 3, SHADE_M, 6, 0);
+        for (var pz = 4; pz < SCENE_W; pz += 12)
+          s.put(pz, 19, FULL, 6);
+        s.box(20, 19, 40, 4, 14, 0);
+        s.fill(21, 20, 38, 2, " ", 7, 0);
+        var nameMode = core.mode !== "password" && core.mode !== "success";
+        s.text(22, 20, "name", 8);
+        s.text(28, 20, nameMode ? core.field.substr(0, 28) : core.userName(), nameMode ? 11 : 15);
+        if (nameMode)
+          this.cursorAt(28 + Math.min(28, core.field.length), 20);
+        s.text(22, 21, core.mode === "password" ? "pass" : "", 8);
+        if (core.mode === "password") {
+          s.text(28, 21, mask(Math.min(28, core.field.length)), 13);
+          this.cursorAt(28 + Math.min(28, core.field.length), 21);
+        } else if (core.msg)
+          s.text(22, 21, core.msg.substr(0, 36), msgColor(core));
+      };
+      return PondView2;
+    })(ComposedView)
+  );
+
+  // build/views/neon.js
+  var BRICK = rgb(74, 32, 28);
+  var PINK = rgb(255, 80, 200);
+  var RAIN_HI = rgb(150, 180, 220);
+  var RAIN_LO = rgb(80, 105, 160);
+  var NeonView = (
+    /** @class */
+    (function(_super) {
+      __extends(NeonView2, _super);
+      function NeonView2() {
+        var _this = _super !== null && _super.apply(this, arguments) || this;
+        _this.id = "neon";
+        _this.name = "Neon Rain";
+        _this.weight = 1;
+        _this.tiers = ["full", "lite"];
+        _this.skin = { fg: 13, bg: 0, title: 15, hiFg: 15, hiBg: 5, barFg: 13 };
+        _this.depth = { bands: ["scene", "rain", "panel", "sign", "backdrop"], depths: { scene: 0.08, rain: 0.12, panel: 0.4, sign: 0.6, backdrop: 1 } };
+        _this.drops = [];
+        _this.dead = -1;
+        _this.deadUntil = 0;
+        _this.buzzers = [];
+        _this.word = "";
+        return _this;
+      }
+      NeonView2.prototype.onReset = function(ctx) {
+        this.drops = [];
+        for (var i = 0; i < Math.floor(ctx.size.cols * ctx.size.rows / 25); i++)
+          this.drops.push([Math.floor(this.rnd() * ctx.size.cols), Math.floor(this.rnd() * ctx.size.rows), 0.6 + this.rnd()]);
+        this.buzzers = ctx.rt.board.onlineNames().slice(0, 4).map(function(n) {
+          return n.toUpperCase();
+        });
+        if (!this.buzzers.length)
+          this.buzzers = ["SYSOP"];
+        this.word = this.boardName().substr(0, 10);
+        this.dead = -1;
+        this.deadUntil = 0;
+      };
+      NeonView2.prototype.onEvent = function(e) {
+        void e;
+      };
+      NeonView2.prototype.signX = function() {
+        return Math.floor((SCENE_W - bigWordWidth(this.word) - 4) / 2);
+      };
+      NeonView2.prototype.backdrop = function(g, t, ctx) {
+        var sx = this.left + this.signX() + Math.floor((bigWordWidth(this.word) + 4) / 2), sy = this.top + 4;
+        var brickCol = function(x2, y2) {
+          var d = Math.max(0, y2 - sy - 4) / 6 + Math.max(0, Math.abs(x2 - sx) - 31) / 8;
+          return mix(mix(BRICK, PINK, 0.55), BRICK, Math.min(1, d));
+        };
+        var floor = this.top + 22;
+        for (var y = 0; y < floor; y++)
+          for (var x = 0; x < g.cols; x++) {
+            if (y % 2 === 0)
+              g.put(x, y, H_LINE, brickCol(x, y));
+            else if (x % 6 === 3)
+              g.put(x, y, V_LINE, brickCol(x, y));
+            else if (y % 2 === 0 && x % 6 === 0)
+              g.put(x, y, V_LINE, brickCol(x, y));
+          }
+        for (var pv = 0; pv < g.cols; pv++)
+          g.put(pv, floor, SHADE_L, mix(rgb(34, 44, 76), PINK, 0.55 * Math.max(0, 1 - Math.abs(pv - sx) / 34)), 0);
+        for (var y = floor + 1; y < g.rows - 2; y++)
+          g.fill(0, y, g.cols, 1, SHADE_L, rgb(28, 34, 60));
+        void t;
+        void ctx;
+      };
+      NeonView2.prototype.drawScene = function(s, t, ctx) {
+        var core = ctx.core, full = this.full(), succ = this.successAge(), now = ctx.rt.clock.now();
+        var sx = this.signX(), sw = bigWordWidth(this.word) + 4;
+        if (now > this.deadUntil) {
+          this.dead = this.rnd() < 0.5 ? Math.floor(this.rnd() * this.word.length) : -1;
+          this.deadUntil = now + 300 + this.rnd() * 2500;
+        }
+        this.setLayer(s, "sign");
+        s.fill(sx, 1, sw, 7, " ", 0, 0);
+        s.box(sx, 1, sw, 7, 5, 0);
+        var dead = this.dead;
+        bigWord(s, this.word, sx + 2, 2, function(x) {
+          var li = Math.floor((x - sx - 2) / 6);
+          return li === dead ? rgb(70, 18, 60) : full && li === dead + 1 && Math.floor(t * 9) % 2 === 0 ? rgb(255, 220, 250) : PINK;
+        });
+        for (var c = 0; c < sw; c++)
+          s.put(sx + c, 8, UPPER, c % 3 ? rgb(60, 60, 70) : rgb(110, 110, 120));
+        this.setLayer(s, "panel");
+        s.fill(28, 10, 24, 12, " ", 7, 0);
+        s.box(28, 10, 24, 12, 8, 0, true);
+        var open = succ > 0.8 ? Math.min(22, Math.floor((succ - 0.8) * 20)) : 0;
+        s.text(31, 11, "B U Z Z E R", 14);
+        var list = this.buzzers.slice(), me = core.userName() ? core.userName().toUpperCase().substr(0, 12) : "";
+        if (me && list.indexOf(me) < 0)
+          list.push(me);
+        for (var i = 0; i < list.length && i < 5; i++) {
+          var lit = me && list[i] === me;
+          s.put(31, 13 + i, SQUARE, lit ? core.ev === "badpass" && core.evAge() < 0.8 ? 12 : succ > 0 || Math.floor(t * 2) % 2 === 0 ? 10 : 2 : 8);
+          s.text(33, 13 + i, list[i], lit ? 15 : 7);
+        }
+        this.setLayer(s, "scene");
+        var nameMode = core.mode !== "password" && core.mode !== "success";
+        s.text(31, 18, "CALL", 8);
+        s.text(36, 18, nameMode ? core.field.substr(0, 14) : core.userName().substr(0, 14), nameMode ? 11 : 15);
+        if (nameMode)
+          this.cursorAt(36 + Math.min(14, core.field.length), 18);
+        s.text(31, 19, "CODE", 8);
+        s.text(36, 19, core.mode === "password" ? mask(Math.min(14, core.field.length)) : "", 13);
+        if (core.mode === "password")
+          this.cursorAt(36 + Math.min(14, core.field.length), 19);
+        if (core.msg)
+          s.text(31, 20, core.msg.substr(0, 20), msgColor(core));
+        if (open) {
+          s.fill(29, 11, Math.min(22, open), 10, FULL, 14);
+          if (open > 14)
+            s.text(33, 15, "BZZZT. COME UP.", 0, 14);
+        }
+        this.setLayer(s, "rain");
+        s.curAmbient = true;
+        if (full)
+          for (var d = 0; d < this.drops.length; d++) {
+            var dr = this.drops[d];
+            var dy = Math.floor((dr[1] + t * 14 * dr[2]) % SCENE_H), dx = (dr[0] + Math.floor(dy / 3)) % SCENE_W;
+            var inside = dx >= 28 && dx < 52 && dy >= 10 && dy < 22, onSign = dx >= sx && dx < sx + sw && dy >= 1 && dy < 8;
+            if (inside || onSign)
+              continue;
+            if (dy >= 21)
+              s.put(dx, 22, ".", RAIN_HI);
+            else
+              s.put(dx, dy, "/", dr[2] > 1.2 ? RAIN_HI : RAIN_LO);
+          }
+        s.curAmbient = false;
+        void SHADE_M;
+      };
+      return NeonView2;
+    })(ComposedView)
+  );
+
   // build/views/all.js
   function createViews() {
-    return [new ClassicView()];
+    return [
+      new ClassicView(),
+      new ColdStartView(),
+      new DoormanView(),
+      new DeparturesView(),
+      new VaultView(),
+      new TunerView(),
+      new ArcadeView(),
+      new StackView(),
+      new OrbitView(),
+      new PondView(),
+      new NeonView()
+    ];
   }
   var VIEWS = createViews();
 

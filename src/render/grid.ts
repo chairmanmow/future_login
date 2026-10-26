@@ -4,8 +4,7 @@
  * Coordinates are zero-based. Colors are palette indices or rgb() values.
  */
 
-export const BOX_SINGLE = '┌┐└┘─│';
-export const BOX_DOUBLE = '╔╗╚╝═║';
+import { BOX_SINGLE, BOX_DOUBLE } from './cp437';
 
 export class Grid {
   cols: number;
@@ -82,13 +81,16 @@ export class Grid {
     this.ch = o.ch.slice(); this.fg = o.fg.slice(); this.bg = o.bg.slice(); this.layer = o.layer.slice(); this.amb = o.amb.slice();
   }
 
-  /** Blit another grid at an offset; cells with bg<0 are skipped (transparent). */
+  /** Blit another grid at an offset; cells with bg<0 are skipped (transparent). Layer and ambient come with the cell. */
   blit(src: Grid, ox: number, oy: number): void {
     for (let y = 0; y < src.rows; y++) for (let x = 0; x < src.cols; x++) {
       const i = y * src.cols + x;
       const b = src.bg[i] as number;
       if (b < 0) continue;
-      this.put(ox + x, oy + y, src.ch[i] as string, src.fg[i] as number, b);
+      const tx = ox + x, ty = oy + y;
+      if (tx < 0 || ty < 0 || tx >= this.cols || ty >= this.rows) continue;
+      const j = ty * this.cols + tx;
+      this.ch[j] = src.ch[i] as string; this.fg[j] = src.fg[i] as number; this.bg[j] = b; this.layer[j] = src.layer[i] as number; this.amb[j] = src.amb[i] as number;
     }
   }
 }
