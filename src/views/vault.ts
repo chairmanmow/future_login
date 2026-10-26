@@ -19,6 +19,12 @@ export class VaultView extends ComposedView {
   tiers: Tier[] = ['full', 'lite', 'static'];
   skin: PanelSkin = { fg: 14, bg: 0, title: 14, hiFg: 0, hiBg: 6, barFg: 7, dbl: true };
   override depth = { bands: ['scene', 'tumblers', 'dial', 'backdrop'], depths: { scene: 0.08, tumblers: 0.3, dial: 0.6, backdrop: 1 } };
+  override sounds = {
+    key: [{ w: 'SQ' as const, f: 2200, ms: 8 }],
+    back: [{ w: 'SQ' as const, f: 1600, ms: 8 }],
+    found: [{ w: 'SQ' as const, f: 160, ms: 40 }, { w: 'SILENCE' as const, f: 100, ms: 40 }, { w: 'SQ' as const, f: 120, ms: 70 }],
+    success: [{ w: 'SAW' as const, f: 60, ms: 400 }, { w: 'SIN' as const, f: 523, ms: 120 }, { w: 'SIN' as const, f: 784, ms: 260 }],
+  };
   private ang = 0;
   private target = 0;
   private tmp = new Grid(SCENE_W, SCENE_H);

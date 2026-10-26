@@ -1,0 +1,128 @@
+import { describe, it, expect } from 'vitest';
+import { wavHeader, base64, tonesWire, ambientWav, silentWav, apcQueue } from '../src/audio/apc';
+import { detectSink, Player } from '../src/audio/player';
+import { probe3d, depthTableWire, may3dbbs, supportsTextLayers } from '../src/probe/depth3d';
+import { createFakeRuntime } from '../src/runtime/fake';
+import { SCENARIOS, runScenario } from '../src/testing/scenarios';
+import { createViews } from '../src/views/all';
+import { LoginCore } from '../src/core/login';
+
+describe('apc audio builders', () => {
+  it('writes a valid 8-bit mono RIFF header', () => {
+    const h = wavHeader(100, 11025);
+    expect(h.length).toBe(44);
+    expect(h.substr(0, 4)).toBe('RIFF');
+    expect(h.substr(8, 8)).toBe('WAVEfmt ');
+    expect(h.charCodeAt(22)).toBe(1);   // channels
+    expect(h.charCodeAt(24) | (h.charCodeAt(25) << 8)).toBe(11025);
+    expect(h.charCodeAt(34)).toBe(8);   // bits
+    expect(h.charCodeAt(40)).toBe(100);
+  });
+  it('base64 matches the standard encoding', () => {
+    expect(base64('Man')).toBe('TWFu');
+    expect(base64('Ma')).toBe('TWE=');
+    expect(base64('M')).toBe('TQ==');
+    expect(base64('\x00\xff\x10')).toBe('AP8Q');
+  });
+  it('tones flush then synth+queue each tone on channel 2', () => {
+    const w = tonesWire([{ w: 'SQ', f: 440, ms: 50 }, { w: 'SIN', f: 880.4, ms: 100 }]);
+    expect(w).toBe('\x1b_SyncTERM:A;Flush;C=2\x1b\\\x1b_SyncTERM:A;Synth;S=2;W=SQ;F=440;T=50\x1b\\\x1b_SyncTERM:A;Queue;C=2;S=2\x1b\\\x1b_SyncTERM:A;Synth;S=2;W=SIN;F=880;T=100\x1b\\\x1b_SyncTERM:A;Queue;C=2;S=2\x1b\\');
+  });
+  it('ambient loops are bounded 8-bit samples with faded ends', () => {
+    let seed = 1; const rng = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >>> 8) / 0x800000; };
+    const w = ambientWav('rain', 0.5, rng);
+    expect(w.length).toBe(44 + Math.floor(11025 * 0.5));
+    expect(w.charCodeAt(44)).toBe(128);
+    for (let i = 44; i < w.length; i++) expect(w.charCodeAt(i)).toBeLessThanOrEqual(255);
+    expect(silentWav().charCodeAt(60)).toBe(128);
+    expect(apcQueue(3, 3, true)).toContain(';L');
+  });
+});
+
+describe('sink detection', () => {
+  it('a feature reply means a real sink; silence means none', () => {
+    const rt = createFakeRuntime();
+    rt.term.replies.push({ query: 'Q;libsndfile', reply: '\x1b[=7;100;1n' });
+    expect(detectSink(rt.term, () => rt.clock.now())).toBe('syncterm');
+    const rt2 = createFakeRuntime();
+    expect(detectSink(rt2.term, () => rt2.clock.now())).toBe('none');
+    expect(rt2.term.text()).toContain('fl-probe.wav');
+  });
+  it('a drain notify after the silent clip means an APC sink', () => {
+    const rt = createFakeRuntime();
+    rt.term.replies.push({ query: 'A;Queue;C=2;S=0', reply: '\x1b[=7;2;0n' });
+    expect(detectSink(rt.term, () => rt.clock.now())).toBe('apc');
+  });
+  it('mute flushes and stops playing; unmute restarts the bed', () => {
+    const rt = createFakeRuntime();
+    const p = new Player(rt.term, 'syncterm', false, () => 0.5);
+    p.ambient('rain');
+    expect(rt.term.text()).toContain('fl-rain.wav');
+    rt.term.out.length = 0;
+    p.setMuted(true);
+    expect(rt.term.text()).toContain('A;Flush;C=3');
+    p.play([{ w: 'SQ', f: 440, ms: 10 }]);
+    expect(rt.term.text()).not.toContain('Synth');
+    rt.term.out.length = 0;
+    p.setMuted(false);
+    expect(rt.term.text()).toContain('A;Queue;C=3;S=3;L');
+    expect(rt.term.text()).not.toContain('C;S;fl-rain');   // uploaded once
+  });
+});
+
+describe('3dBBS depth', () => {
+  it('probes only CTerm 1.332 and parses the version', () => {
+    expect(may3dbbs(0, 0)).toBe(false);
+    expect(may3dbbs(1332, 0)).toBe(true);
+    expect(may3dbbs(0, 332)).toBe(true);
+    const rt = createFakeRuntime();
+    rt.term.replies.push({ query: '3DS:Query', reply: '\x1b_3DS:Ver;0;4\x1b\\' });
+    const v = probe3d(rt.term, 200, () => rt.clock.now());
+    expect(v).toEqual({ major: 0, minor: 4 });
+    expect(supportsTextLayers(v)).toBe(true);
+    expect(supportsTextLayers({ major: 0, minor: 2 })).toBe(false);
+  });
+  it('the depth table maps bands to layers 1.. with layer 0 at the glass', () => {
+    const w = depthTableWire(['scene', 'dial'], { scene: 0.1, dial: 0.5 }, 3, { dial: 9 });
+    expect(w).toContain('\x1b[=0;0*z');
+    expect(w).toContain('\x1b[=1;30*z');
+    expect(w).toContain('\x1b[=2;900*z');
+    expect(w).toContain('\x1b[=15;0*z');
+  });
+});
+
+describe('a fully capable terminal', () => {
+  it('gets sound, a mute item, depth layers and truecolor', () => {
+    const view = createViews().filter((v) => v.id === 'vault')[0]!;
+    const out = runScenario({ view, tier: 'full', depth: 'true', scenario: SCENARIOS[0]!, cfg: { color: null }, setup: (rt) => {
+      rt.term.cterm = 1332;
+      rt.term.replies.push({ query: '\x1b[c', reply: '\x1b[=67;84;101;114;109;1;332c' });
+      rt.term.replies.push({ query: '\x1b[<c', reply: '\x1b[<0;2;4;7c' });
+      rt.term.replies.push({ query: '3DS:Query', reply: '\x1b_3DS:Ver;0;4\x1b\\' });
+      rt.term.replies.push({ query: 'Q;libsndfile', reply: '\x1b[=7;100;1n' });
+    } });
+    expect(out.problems).toEqual([]);
+    const text = out.rt.term.text();
+    expect(out.res.depth).toBe('true');
+    expect(text).toContain('A;Synth');                 // key clicks
+    expect(text).toContain('\x1b[=1z');                 // a layer select
+    expect(text).toContain('\x1b[=15;1800*z');          // the art receded
+    expect(text).toContain('A;Flush;C=2');              // silenced before the handoff
+    expect(out.res.core.bar().map((b) => b.id)).toContain('mute');
+  });
+  it('a silent terminal never sees a mute item or an APC verb after the probe', () => {
+    const view = createViews()[0]!;
+    const out = runScenario({ view, tier: 'full', depth: '16', scenario: SCENARIOS[0]! });
+    expect(out.res.core.bar().map((b) => b.id)).not.toContain('mute');
+    const text = out.rt.term.text();
+    const probeEnd = text.indexOf('A;Queue;C=2;S=0') + 10;
+    expect(text.substr(probeEnd)).not.toContain('A;Synth');
+  });
+  it('the sysop secret opens the test keys', () => {
+    const rt = createFakeRuntime();
+    const core = new LoginCore(rt, { sysopSecret: 'xyzzy' });
+    for (const c of 'xyzzy') core.input(c);
+    core.input('Enter');
+    expect(core.sysopMode).toBe(true);
+  });
+});

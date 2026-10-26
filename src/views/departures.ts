@@ -51,6 +51,11 @@ export class DeparturesView extends ComposedView {
   tiers: Tier[] = ['full', 'lite', 'static'];
   skin: PanelSkin = { fg: 14, bg: 0, title: 14, hiFg: 0, hiBg: 3, barFg: 14, dbl: true, upper: true };
   override depth = { bands: ['scene', 'rows', 'board', 'backdrop'], depths: { scene: 0.08, rows: 0.3, board: 0.55, backdrop: 1 } };
+  override sounds = {
+    key: [{ w: 'SQ' as const, f: 300, ms: 6 }, { w: 'SQ' as const, f: 260, ms: 6 }],
+    found: [{ w: 'SQ' as const, f: 300, ms: 6 }, { w: 'SQ' as const, f: 260, ms: 6 }, { w: 'SQ' as const, f: 300, ms: 6 }, { w: 'SIN' as const, f: 880, ms: 120 }],
+    success: [{ w: 'SIN' as const, f: 660, ms: 120 }, { w: 'SIN' as const, f: 880, ms: 120 }, { w: 'SIN' as const, f: 1100, ms: 240 }],
+  };
   private title!: Flap;
   private clk!: Flap;
   private rows: Row[] = [];

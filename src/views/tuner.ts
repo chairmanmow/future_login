@@ -21,6 +21,12 @@ export class TunerView extends ComposedView {
   tiers: Tier[] = ['full', 'lite', 'static'];
   skin: PanelSkin = { fg: 6, bg: 0, title: 14, hiFg: 0, hiBg: 6, barFg: 14, dbl: true };
   override depth = { bands: ['scene', 'needle', 'dial', 'cabinet', 'backdrop'], depths: { scene: 0.08, needle: 0.2, dial: 0.45, cabinet: 0.7, backdrop: 1 } };
+  override sounds = {
+    key: [{ w: 'SIN' as const, f: 600, ms: 20 }, { w: 'SIN' as const, f: 900, ms: 20 }],
+    badpass: [{ w: 'SAW' as const, f: 90, ms: 300 }],
+    success: [{ w: 'SIN' as const, f: 440, ms: 500 }],
+  };
+  override ambient = 'hiss' as const;
   private needle = 8;
 
   protected override onReset(): void { this.needle = 8; }

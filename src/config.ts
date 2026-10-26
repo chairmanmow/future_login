@@ -23,6 +23,8 @@ export interface AppConfig {
   webUrl: string;
   inactiveHangup: number;
   linkProbeIntervalS: number;
+  /** World units from the glass to the deepest band on 3dBBS (0.5..8). */
+  depthSpread: number;
 }
 
 export function defaultConfig(): AppConfig {
@@ -42,6 +44,7 @@ export function defaultConfig(): AppConfig {
     webUrl: '',
     inactiveHangup: 30,
     linkProbeIntervalS: 10,
+    depthSpread: 3,
   };
 }
 
@@ -97,7 +100,8 @@ export function configFromIni(raw: string): AppConfig {
   const color = s['color'];
   cfg.color = color === 'true' || color === '256' || color === '16' ? color : null;
   cfg.sound = bool(s['sound'], true) && s['sound'] !== 'off';
-  cfg.depth3d = bool(s['depth3d'], true) && s['depth3d'] !== 'off';
+  cfg.depth3d = bool(s['depth3d'], true) && s['depth3d'] !== 'off' && bool(s['scene3d.text_depth'], true);
+  cfg.depthSpread = Math.max(0.5, Math.min(8, num(s['scene3d.text_depth_spread'], 3)));
   cfg.host = s['host'] || '';
   cfg.webUrl = s['web_url'] || '';
   cfg.inactiveHangup = num(s['inactive_hangup'], 30);

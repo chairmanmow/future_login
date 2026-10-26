@@ -37,10 +37,16 @@ export class FakeTerminal implements TerminalIo {
   rowsN = 24;
   /** Bytes the fake terminal answers with on a size probe. */
   cprReply: string | null = null;
+  /** What the fake terminal answers to other queries it sees in the output. */
+  replies: { query: string; reply: string }[] = [];
   maxReads = 200000;
   reads = 0;
   constructor(public clock: FakeClock) { }
-  write(s: string): void { this.out.push(s); this.bytes += s.length; if (this.cprReply && s.indexOf('\x1b[6n') >= 0) this.pending += this.cprReply; }
+  write(s: string): void {
+    this.out.push(s); this.bytes += s.length;
+    if (this.cprReply && s.indexOf('\x1b[6n') >= 0) this.pending += this.cprReply;
+    for (let i = 0; i < this.replies.length; i++) { const r = this.replies[i] as { query: string; reply: string }; if (s.indexOf(r.query) >= 0) this.pending += r.reply; }
+  }
   readKey(timeoutMs: number): string {
     if (++this.reads > this.maxReads) throw new Error('fake terminal: too many reads (session never ended)');
     this.clock.t += timeoutMs;
@@ -58,7 +64,8 @@ export class FakeTerminal implements TerminalIo {
   cols(): number { return this.colsN; }
   ansi(): boolean { return this.isAnsi; }
   utf8(): boolean { return false; }
-  ctermVersion(): number { return 0; }
+  cterm = 0;
+  ctermVersion(): number { return this.cterm; }
   terminalName(): string { return 'fake'; }
   mouseOn(): void { this.mouse = true; }
   mouseOff(): void { this.mouse = false; }

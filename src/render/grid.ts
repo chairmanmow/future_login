@@ -47,6 +47,7 @@ export class Grid {
     this.ch[i] = ch;
     if (fg !== undefined && fg !== null) this.fg[i] = fg;
     if (bg !== undefined && bg !== null) this.bg[i] = bg;
+    else if ((this.bg[i] as number) < 0) this.bg[i] = 0; // a drawn cell is opaque unless told otherwise
     this.layer[i] = this.curLayer;
     this.amb[i] = this.curAmbient ? 1 : 0;
   }

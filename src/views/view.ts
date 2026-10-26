@@ -5,6 +5,7 @@
 import { Grid } from '../render/grid';
 import { LoginCore, CoreEvent } from '../core/login';
 import { Tier, ColorDepth, Runtime } from '../runtime/types';
+import { Tone, AmbientKind } from '../audio/apc';
 
 export interface PanelSkin {
   /** Border and body colors. bg must be a palette index 0..7. */
@@ -30,12 +31,12 @@ export interface ViewContext {
   layerOf(band: string): number;
   /** Set by the view while drawing: where the terminal cursor should rest. */
   cursor: { x: number; y: number } | null;
+  /** On 3dBBS: move a band to an explicit depth (world units) without a repaint. */
+  layerDepth(band: string, world: number | null): void;
 }
 
-export interface SoundSpec {
-  /** Synth tones: waveform, Hz, ms. Played in order on the effects channel. */
-  tones: { w: 'SQ' | 'SIN' | 'SAW'; f: number; ms: number }[];
-}
+export type SoundSpec = Tone[];
+export type AmbientSpec = AmbientKind;
 
 export interface DepthSpec {
   /** Bands near to far. Index 0 is the glass and must be the chrome's band. */
@@ -58,8 +59,10 @@ export interface View {
   /** Returns true when the transition has finished. */
   transitionIn?(g: Grid, t: number, ctx: ViewContext): boolean;
   transitionOut?(g: Grid, t: number, ctx: ViewContext): boolean;
+  /** Synth tones per core event; events not listed use the default table. */
   sounds?: { [e: string]: SoundSpec };
-  ambient?: SoundSpec;
+  /** An ambient bed looped under the view on the full tier. */
+  ambient?: AmbientSpec;
   depth?: DepthSpec;
 }
 

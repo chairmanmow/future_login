@@ -8,19 +8,21 @@ import { Size } from '../views/view';
 
 export const SIZE_PROBE = '\x1b[s\x1b[999;999H\x1b[6n\x1b[u';
 
-export function probeSize(term: TerminalIo, timeoutMs: number): Size | null {
+export type Now = () => number;
+
+export function probeSize(term: TerminalIo, timeoutMs: number, now: Now): Size | null {
   if (!term.ansi()) return null;
   term.write(SIZE_PROBE);
-  return readCpr(term, timeoutMs);
+  return readCpr(term, timeoutMs, now);
 }
 
 /** Read a CSI row;col R reply; other bytes go back to the input queue. */
-export function readCpr(term: TerminalIo, timeoutMs: number): Size | null {
-  const deadline = Date.now() + Math.max(1, timeoutMs);
+export function readCpr(term: TerminalIo, timeoutMs: number, now: Now): Size | null {
+  const deadline = now() + Math.max(1, timeoutMs);
   let captured = '';
   const pattern = /\x1b\[(\d+);(\d+)R/;
-  while (captured.length < 64 && Date.now() < deadline) {
-    const remaining = deadline - Date.now();
+  while (captured.length < 64 && now() < deadline) {
+    const remaining = deadline - now();
     const v = term.readByte(Math.max(1, Math.min(50, remaining)));
     if (v < 0) continue;
     captured += String.fromCharCode(v & 255);

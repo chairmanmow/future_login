@@ -4,7 +4,7 @@
  * centered scene, never a scene stuck in a corner.
  */
 import { Grid } from '../render/grid';
-import { View, ViewContext, PanelSkin, Size, DepthSpec } from './view';
+import { View, ViewContext, PanelSkin, Size, DepthSpec, SoundSpec, AmbientSpec } from './view';
 import { CoreEvent, LoginCore } from '../core/login';
 import { Tier } from '../runtime/types';
 import { compositionLeft } from '../chrome/chrome';
@@ -29,6 +29,8 @@ export abstract class ComposedView implements View {
   abstract skin: PanelSkin;
   minSize: Size = { cols: 80, rows: 24 };
   depth?: DepthSpec;
+  sounds?: { [e: string]: SoundSpec };
+  ambient?: AmbientSpec;
   protected scene: Grid = new Grid(SCENE_W, SCENE_H);
   protected left = 0;
   protected top = 0;

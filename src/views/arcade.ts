@@ -19,6 +19,12 @@ export class ArcadeView extends ComposedView {
   tiers: Tier[] = ['full', 'lite', 'static'];
   skin: PanelSkin = { fg: 12, bg: 0, title: 14, hiFg: 15, hiBg: 4, barFg: 11, upper: true };
   override depth = { bands: ['scene', 'logo', 'table', 'backdrop'], depths: { scene: 0.08, logo: 0.15, table: 0.45, backdrop: 1 } };
+  override sounds = {
+    key: [{ w: 'SQ' as const, f: 1046, ms: 25 }],
+    found: [{ w: 'SQ' as const, f: 1318, ms: 60 }, { w: 'SQ' as const, f: 1568, ms: 60 }],
+    badpass: [{ w: 'SQ' as const, f: 196, ms: 120 }, { w: 'SQ' as const, f: 147, ms: 220 }],
+    success: [{ w: 'SQ' as const, f: 523, ms: 80 }, { w: 'SQ' as const, f: 659, ms: 80 }, { w: 'SQ' as const, f: 784, ms: 80 }, { w: 'SQ' as const, f: 1046, ms: 160 }, { w: 'SQ' as const, f: 784, ms: 80 }, { w: 'SQ' as const, f: 1046, ms: 320 }],
+  };
   private scores: TopCaller[] = [];
   private stars: number[][] = [];
 

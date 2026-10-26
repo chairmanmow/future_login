@@ -23,6 +23,11 @@ export class DoormanView extends ComposedView {
   tiers: Tier[] = ['full', 'lite', 'static'];
   skin: PanelSkin = { fg: 15, bg: 1, title: 14, hiFg: 15, hiBg: 5, barFg: 15 };
   override depth = { bands: ['scene', 'doorman', 'door', 'backdrop'], depths: { scene: 0.08, doorman: 0.4, door: 0.75, backdrop: 1 } };
+  override sounds = {
+    key: [{ w: 'SQ' as const, f: 1800, ms: 6 }],
+    badpass: [{ w: 'SIN' as const, f: 220, ms: 120 }, { w: 'SIN' as const, f: 180, ms: 160 }],
+    success: [{ w: 'SIN' as const, f: 523, ms: 100 }, { w: 'SIN' as const, f: 784, ms: 220 }],
+  };
   private line = '';
   private lineAt = 0;
 

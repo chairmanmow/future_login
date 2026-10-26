@@ -75,14 +75,21 @@
         this.colsN = 80;
         this.rowsN = 24;
         this.cprReply = null;
+        this.replies = [];
         this.maxReads = 2e5;
         this.reads = 0;
+        this.cterm = 0;
       }
       FakeTerminal2.prototype.write = function(s) {
         this.out.push(s);
         this.bytes += s.length;
         if (this.cprReply && s.indexOf("\x1B[6n") >= 0)
           this.pending += this.cprReply;
+        for (var i = 0; i < this.replies.length; i++) {
+          var r = this.replies[i];
+          if (s.indexOf(r.query) >= 0)
+            this.pending += r.reply;
+        }
       };
       FakeTerminal2.prototype.readKey = function(timeoutMs) {
         if (++this.reads > this.maxReads)
@@ -120,7 +127,7 @@
         return false;
       };
       FakeTerminal2.prototype.ctermVersion = function() {
-        return 0;
+        return this.cterm;
       };
       FakeTerminal2.prototype.terminalName = function() {
         return "fake";
@@ -478,6 +485,8 @@
           this.fg[i] = fg;
         if (bg !== void 0 && bg !== null)
           this.bg[i] = bg;
+        else if (this.bg[i] < 0)
+          this.bg[i] = 0;
         this.layer[i] = this.curLayer;
         this.amb[i] = this.curAmbient ? 1 : 0;
       };
@@ -812,13 +821,13 @@
     var u8 = function(o) {
       return rec.charCodeAt(o) & 255;
     };
-    var u16 = function(o) {
+    var u162 = function(o) {
       return u8(o) | u8(o + 1) << 8;
     };
-    var u32 = function(o) {
-      return u16(o) | u16(o + 2) << 16;
+    var u322 = function(o) {
+      return u162(o) | u162(o + 2) << 16;
     };
-    var fileSize = u32(90), dataType = u8(94), fileType = u8(95), tinfo1 = u16(96), tinfo2 = u16(98), comments = u8(104), tflags = u8(105);
+    var fileSize = u322(90), dataType = u8(94), fileType = u8(95), tinfo1 = u162(96), tinfo2 = u162(98), comments = u8(104), tflags = u8(105);
     var cols = 0, rows = 0, ice = false;
     if (dataType === 5) {
       cols = fileType * 2;
@@ -1043,18 +1052,18 @@
 
   // build/probe/size.js
   var SIZE_PROBE = "\x1B[s\x1B[999;999H\x1B[6n\x1B[u";
-  function probeSize(term, timeoutMs) {
+  function probeSize(term, timeoutMs, now) {
     if (!term.ansi())
       return null;
     term.write(SIZE_PROBE);
-    return readCpr(term, timeoutMs);
+    return readCpr(term, timeoutMs, now);
   }
-  function readCpr(term, timeoutMs) {
-    var deadline = Date.now() + Math.max(1, timeoutMs);
+  function readCpr(term, timeoutMs, now) {
+    var deadline = now() + Math.max(1, timeoutMs);
     var captured = "";
     var pattern = /\x1b\[(\d+);(\d+)R/;
-    while (captured.length < 64 && Date.now() < deadline) {
-      var remaining = deadline - Date.now();
+    while (captured.length < 64 && now() < deadline) {
+      var remaining = deadline - now();
       var v = term.readByte(Math.max(1, Math.min(50, remaining)));
       if (v < 0)
         continue;
@@ -1236,11 +1245,11 @@
     res.reason = s.daSeen ? "Device Attributes answered without a 24-bit signal" : s.rqssSeen ? "DECRQSS answered without a color SGR" : "no reply within " + timeoutMs + " ms";
     return res;
   }
-  function readUntilDA(term, timeoutMs, seed) {
-    var deadline = Date.now() + Math.max(1, timeoutMs);
+  function readUntilDA(term, timeoutMs, seed, now) {
+    var deadline = now() + Math.max(1, timeoutMs);
     var buf = seed;
-    while (buf.length < 2048 && Date.now() < deadline) {
-      var remaining = deadline - Date.now();
+    while (buf.length < 2048 && now() < deadline) {
+      var remaining = deadline - now();
       var v = term.readByte(Math.max(1, Math.min(50, remaining)));
       if (v < 0)
         continue;
@@ -1250,21 +1259,291 @@
     }
     return buf;
   }
-  function probeColorDepth(term, timeoutMs) {
+  function probeColorDepth(term, timeoutMs, now) {
     if (!term.ansi())
       return decide(blank(), timeoutMs);
     term.write(QUERIES);
-    var buf = readUntilDA(term, timeoutMs, "");
+    var buf = readUntilDA(term, timeoutMs, "", now);
     var sig = scan(buf);
     if (sig.ctermOK) {
       term.write(CTDA_QUERY + "\x1B[c");
-      buf = readUntilDA(term, Math.min(timeoutMs, 300), buf);
+      buf = readUntilDA(term, Math.min(timeoutMs, 300), buf, now);
       sig = scan(buf);
     }
     if (sig.leftover)
       term.unget(sig.leftover);
     return decide(sig, timeoutMs);
   }
+
+  // build/probe/depth3d.js
+  var QUERY_3DS = "\x1B_3DS:Query\x1B\\";
+  var MAX_TEXT_LAYERS = 16;
+  var CTERM_3DBBS = 1332;
+  function selectTextLayerSeq(layer) {
+    return "\x1B[=" + (layer | 0) + "z";
+  }
+  function defineTextLayerSeq(layer, depthWorld) {
+    var d = depthWorld < 0 ? 0 : depthWorld > 18 ? 18 : depthWorld;
+    return "\x1B[=" + (layer | 0) + ";" + Math.round(d * 100) + "*z";
+  }
+  function supportsTextLayers(v) {
+    return !!v && (v.major > 0 || v.minor >= 3);
+  }
+  function may3dbbs(ctermVersion, probedMinor) {
+    return ctermVersion >= CTERM_3DBBS || probedMinor === CTERM_3DBBS - 1e3;
+  }
+  function probe3d(term, timeoutMs, now) {
+    var deadline = now() + Math.max(1, timeoutMs);
+    var captured = "";
+    var pattern = /\x1b_3DS:Ver;(\d+);(\d+)\x1b\\/;
+    term.write(QUERY_3DS);
+    while (captured.length < 256 && now() < deadline) {
+      var remaining = deadline - now();
+      var v = term.readByte(Math.max(1, Math.min(50, remaining)));
+      if (v < 0)
+        continue;
+      captured += String.fromCharCode(v & 255);
+      var m = pattern.exec(captured);
+      if (m) {
+        var idx = m.index || 0;
+        var leftovers = captured.substring(0, idx) + captured.substring(idx + m[0].length);
+        if (leftovers)
+          term.unget(leftovers);
+        return { major: parseInt(m[1], 10), minor: parseInt(m[2], 10) };
+      }
+    }
+    if (captured)
+      term.unget(captured);
+    return null;
+  }
+  function depthTableWire(bands, depths, spread, override) {
+    var out = "";
+    for (var l = 0; l < MAX_TEXT_LAYERS; l++) {
+      var band = bands[l - 1];
+      var d = 0;
+      if (l > 0 && band !== void 0) {
+        var frac = depths[band];
+        d = spread * (frac === void 0 ? 0 : frac);
+        if (override && override[band] !== void 0)
+          d = override[band];
+      }
+      out += defineTextLayerSeq(l, d);
+    }
+    return out;
+  }
+
+  // build/audio/apc.js
+  var APC = "\x1B_SyncTERM:";
+  var ST = "\x1B\\";
+  var FX_CHANNEL = 2;
+  var AMBIENT_CHANNEL = 3;
+  var FX_SLOT = 2;
+  var AMBIENT_SLOT = 3;
+  var PROBE_SLOT = 0;
+  function apcFeatureQuery() {
+    return APC + "Q;libsndfile" + ST;
+  }
+  function apcStore(name, base642) {
+    return APC + "C;S;" + name + ";" + base642 + ST;
+  }
+  function apcLoad(slot, name) {
+    return APC + "A;Load;S=" + slot + ";" + name + ST;
+  }
+  function apcSynth(slot, t) {
+    return APC + "A;Synth;S=" + slot + ";W=" + t.w + ";F=" + Math.round(t.f) + ";T=" + Math.round(t.ms) + ST;
+  }
+  function apcQueue(ch, slot, loop) {
+    return APC + "A;Queue;C=" + ch + ";S=" + slot + (loop ? ";L" : "") + ST;
+  }
+  function apcFlush(ch) {
+    return APC + "A;Flush;C=" + ch + ST;
+  }
+  function apcVolume(ch, percent) {
+    return APC + "A;Volume;C=" + ch + ";V=" + Math.max(0, Math.min(100, Math.round(percent))) + ST;
+  }
+  function apcUpdate(ch) {
+    return APC + "A;Update;C=" + ch + ST;
+  }
+  function tonesWire(tones) {
+    var s = apcFlush(FX_CHANNEL);
+    for (var i = 0; i < tones.length; i++)
+      s += apcSynth(FX_SLOT, tones[i]) + apcQueue(FX_CHANNEL, FX_SLOT);
+    return s;
+  }
+  function u16(v) {
+    return String.fromCharCode(v & 255, v >> 8 & 255);
+  }
+  function u32(v) {
+    return String.fromCharCode(v & 255, v >> 8 & 255, v >> 16 & 255, v >>> 24 & 255);
+  }
+  function wavHeader(dataBytes, rate) {
+    return "RIFF" + u32(36 + dataBytes) + "WAVEfmt " + u32(16) + u16(1) + u16(1) + u32(rate) + u32(rate) + u16(1) + u16(8) + "data" + u32(dataBytes);
+  }
+  var AMBIENT_RATE = 11025;
+  function ambientWav(kind, seconds, rng) {
+    var n = Math.floor(AMBIENT_RATE * seconds);
+    var out = "";
+    var lp = 0, lp2 = 0;
+    for (var i = 0; i < n; i++) {
+      var white = rng() * 2 - 1;
+      var v = 0;
+      if (kind === "rain") {
+        lp += (white - lp) * 0.25;
+        v = lp * 0.5;
+        if (rng() < 4e-3)
+          v += (rng() - 0.5) * 1.2;
+      } else if (kind === "hiss") {
+        lp += (white - lp) * 0.6;
+        v = lp * 0.25;
+      } else {
+        lp += (white - lp) * 0.04;
+        lp2 += (lp - lp2) * 0.02;
+        var swell = 0.6 + 0.4 * Math.sin(i / AMBIENT_RATE * Math.PI * 2 * 0.3);
+        v = lp2 * 6 * swell;
+      }
+      var edge = Math.min(i, n - 1 - i);
+      if (edge < 400)
+        v *= edge / 400;
+      var s = Math.round(128 + v * 100);
+      s = s < 0 ? 0 : s > 255 ? 255 : s;
+      out += String.fromCharCode(s);
+    }
+    return wavHeader(out.length, AMBIENT_RATE) + out;
+  }
+  function silentWav() {
+    var n = Math.floor(AMBIENT_RATE * 0.06);
+    var out = "";
+    for (var i = 0; i < n; i++)
+      out += "\x80";
+    return wavHeader(n, AMBIENT_RATE) + out;
+  }
+  function base64(bytes) {
+    var T = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    var out = "";
+    for (var i = 0; i < bytes.length; i += 3) {
+      var a = bytes.charCodeAt(i) & 255, b = i + 1 < bytes.length ? bytes.charCodeAt(i + 1) & 255 : 0, c = i + 2 < bytes.length ? bytes.charCodeAt(i + 2) & 255 : 0;
+      var trip = a << 16 | b << 8 | c;
+      out += T.charAt(trip >> 18 & 63) + T.charAt(trip >> 12 & 63) + (i + 1 < bytes.length ? T.charAt(trip >> 6 & 63) : "=") + (i + 2 < bytes.length ? T.charAt(trip & 63) : "=");
+    }
+    return out;
+  }
+  function note(semisFromC4) {
+    return 261.63 * Math.pow(2, semisFromC4 / 12);
+  }
+  var DEFAULT_SOUNDS = {
+    key: [{ w: "SQ", f: 1400, ms: 10 }],
+    back: [{ w: "SQ", f: 900, ms: 10 }],
+    found: [{ w: "SIN", f: note(0), ms: 60 }, { w: "SIN", f: note(7), ms: 90 }],
+    notfound: [{ w: "SAW", f: 220, ms: 70 }, { w: "SAW", f: 180, ms: 110 }],
+    badpass: [{ w: "SAW", f: 110, ms: 180 }],
+    locked: [{ w: "SAW", f: 110, ms: 120 }, { w: "SILENCE", f: 100, ms: 60 }, { w: "SAW", f: 90, ms: 220 }],
+    success: [{ w: "SIN", f: note(0), ms: 90 }, { w: "SIN", f: note(4), ms: 90 }, { w: "SIN", f: note(7), ms: 140 }, { w: "SIN", f: note(12), ms: 260 }],
+    panel: [{ w: "SIN", f: 880, ms: 30 }],
+    panelclose: [{ w: "SIN", f: 660, ms: 30 }],
+    invalid: [{ w: "SQ", f: 200, ms: 90 }],
+    accepted: [{ w: "SIN", f: note(7), ms: 60 }, { w: "SIN", f: note(12), ms: 120 }],
+    sent: [{ w: "SIN", f: note(12), ms: 50 }, { w: "SIN", f: note(19), ms: 110 }],
+    new: [{ w: "SIN", f: note(5), ms: 80 }, { w: "SIN", f: note(9), ms: 80 }, { w: "SIN", f: note(12), ms: 160 }]
+  };
+
+  // build/audio/player.js
+  function waitFor(term, pattern, timeoutMs, now) {
+    var deadline = now() + Math.max(1, timeoutMs);
+    var buf = "";
+    var hit = false;
+    while (buf.length < 1024 && now() < deadline) {
+      var remaining = deadline - now();
+      var v = term.readByte(Math.max(1, Math.min(50, remaining)));
+      if (v < 0)
+        continue;
+      buf += String.fromCharCode(v & 255);
+      var m = pattern.exec(buf);
+      if (m) {
+        hit = true;
+        buf = buf.substring(0, m.index || 0) + buf.substring((m.index || 0) + m[0].length);
+        break;
+      }
+    }
+    if (buf)
+      term.unget(buf);
+    return hit;
+  }
+  function detectSink(term, now) {
+    if (!term.ansi())
+      return "none";
+    term.write(apcFeatureQuery());
+    if (waitFor(term, /\x1b\[=7;100;1n/, 700, now))
+      return "syncterm";
+    term.write(apcStore("fl-probe.wav", base64(silentWav())) + apcLoad(PROBE_SLOT, "fl-probe.wav") + apcUpdate(FX_CHANNEL) + apcQueue(FX_CHANNEL, PROBE_SLOT));
+    if (waitFor(term, /\x1b\[=7;2;0n/, 1200, now))
+      return "apc";
+    return "none";
+  }
+  var Player = (
+    /** @class */
+    (function() {
+      function Player2(term, kind, muted, rng) {
+        this.term = term;
+        this.rng = rng;
+        this.ambientKind = "none";
+        this.ambientUploaded = {};
+        this.kind = kind;
+        this.isMuted = muted;
+        if (this.on())
+          this.term.write(apcVolume(FX_CHANNEL, 60) + apcVolume(AMBIENT_CHANNEL, 25));
+      }
+      Player2.prototype.supported = function() {
+        return this.kind !== "none";
+      };
+      Player2.prototype.muted = function() {
+        return this.isMuted;
+      };
+      Player2.prototype.on = function() {
+        return this.supported() && !this.isMuted;
+      };
+      Player2.prototype.setMuted = function(m) {
+        this.isMuted = m;
+        if (!this.supported())
+          return;
+        if (m)
+          this.term.write(apcFlush(FX_CHANNEL) + apcFlush(AMBIENT_CHANNEL));
+        else if (this.ambientKind !== "none")
+          this.startAmbient(this.ambientKind);
+      };
+      Player2.prototype.play = function(tones) {
+        if (!tones || !tones.length || !this.on())
+          return;
+        this.term.write(tonesWire(tones));
+      };
+      Player2.prototype.ambient = function(kind) {
+        this.ambientKind = kind;
+        if (!this.supported())
+          return;
+        if (kind === "none") {
+          this.term.write(apcFlush(AMBIENT_CHANNEL));
+          return;
+        }
+        if (!this.isMuted)
+          this.startAmbient(kind);
+      };
+      Player2.prototype.startAmbient = function(kind) {
+        var name = "fl-" + kind + ".wav";
+        var s = apcFlush(AMBIENT_CHANNEL);
+        if (!this.ambientUploaded[kind]) {
+          s += apcStore(name, base64(ambientWav(kind, 2, this.rng)));
+          this.ambientUploaded[kind] = true;
+        }
+        s += apcLoad(AMBIENT_SLOT, name) + apcQueue(AMBIENT_CHANNEL, AMBIENT_SLOT, true);
+        this.term.write(s);
+      };
+      Player2.prototype.stop = function() {
+        if (!this.supported())
+          return;
+        this.term.write(apcFlush(FX_CHANNEL) + apcFlush(AMBIENT_CHANNEL));
+      };
+      return Player2;
+    })()
+  );
 
   // build/core/std.js
   function repeat(s, n) {
@@ -1509,11 +1788,11 @@
         }
         this.acceptAccount(a, n.indexOf("@") > 0 ? "that email is the account " + a.alias : "");
       };
-      LoginCore2.prototype.acceptAccount = function(a, note) {
+      LoginCore2.prototype.acceptAccount = function(a, note2) {
         this.acct = a;
         this.attempts = 0;
         this.field = "";
-        this.say(note || a.alias + " found. Now your password", "ok");
+        this.say(note2 || a.alias + " found. Now your password", "ok");
         this.setMode("password");
         this.emit("found");
       };
@@ -2278,6 +2557,7 @@
     /** @class */
     (function() {
       function Session2(rt, cfg, views2) {
+        var _this = this;
         this.rt = rt;
         this.cfg = cfg;
         this.views = views2;
@@ -2291,6 +2571,12 @@
         this.layersEnabled = false;
         this.layerTable = {};
         this.probe = null;
+        this.clockNow = function() {
+          return _this.rt.clock.now();
+        };
+        this.player = null;
+        this.version3d = null;
+        this.depthOverride = {};
         this.lastLinkProbe = 0;
         this.goodStreak = 0;
         this.ceiling = "full";
@@ -2322,8 +2608,90 @@
           cursor: null,
           layerOf: function(band) {
             return self.layersEnabled ? self.layerTable[band] || 0 : 0;
+          },
+          layerDepth: function(band, world) {
+            if (!self.layersEnabled)
+              return;
+            if (world === null)
+              delete self.depthOverride[band];
+            else
+              self.depthOverride[band] = world;
+            self.writeDepthTable();
           }
         };
+      };
+      Session2.prototype.writeDepthTable = function() {
+        if (!this.layersEnabled)
+          return;
+        var d = this.view.depth || { bands: ["scene"], depths: { scene: 0.08 } };
+        var bands = d.bands.slice();
+        this.layerTable = {};
+        for (var i = 0; i < bands.length && i < 14; i++)
+          this.layerTable[bands[i]] = i + 1;
+        this.rt.term.write(depthTableWire(bands, d.depths, this.cfg.depthSpread, this.depthOverride));
+      };
+      Session2.prototype.probeAudio = function() {
+        var _this = this;
+        if (!this.cfg.sound || this.tier === "static")
+          return;
+        try {
+          var kind = detectSink(this.rt.term, this.clockNow);
+          var st = this.rt.store.ip(this.rt.client.ip);
+          this.player = new Player(this.rt.term, kind, !!st.muted, function() {
+            return _this.rt.rng.next();
+          });
+          this.rt.log.info("audio " + kind);
+          if (kind === "none")
+            return;
+          var self_1 = this;
+          this.core.audio = {
+            supported: function() {
+              return !!self_1.player && self_1.player.supported();
+            },
+            muted: function() {
+              return !!self_1.player && self_1.player.muted();
+            },
+            toggle: function() {
+              if (!self_1.player)
+                return;
+              self_1.player.setMuted(!self_1.player.muted());
+              var s = self_1.rt.store.ip(self_1.rt.client.ip);
+              s.muted = self_1.player.muted();
+              self_1.rt.store.setIp(self_1.rt.client.ip, s);
+            }
+          };
+        } catch (e) {
+          this.rt.log.warn("audio probe failed: " + e);
+        }
+      };
+      Session2.prototype.probeDepth = function() {
+        if (!this.cfg.depth3d)
+          return;
+        var term = this.rt.term;
+        if (!may3dbbs(term.ctermVersion(), this.probe ? this.probe.ctermMinor : 0))
+          return;
+        try {
+          var v = probe3d(term, 500, this.clockNow);
+          this.version3d = v;
+          if (!supportsTextLayers(v))
+            return;
+          this.layersEnabled = true;
+          this.writer.layersEnabled = true;
+          this.rt.log.info("3dBBS " + v.major + "." + v.minor + ": text depth on, spread " + this.cfg.depthSpread);
+        } catch (e) {
+          this.rt.log.warn("3dBBS probe failed: " + e);
+        }
+      };
+      Session2.prototype.playFor = function(e) {
+        if (!this.player)
+          return;
+        var own = this.view.sounds ? this.view.sounds[e] : void 0;
+        this.player.play(own || DEFAULT_SOUNDS[e]);
+      };
+      Session2.prototype.ambientFor = function() {
+        if (!this.player)
+          return;
+        this.player.ambient(this.tier === "full" && this.view.ambient ? this.view.ambient : "none");
       };
       Session2.prototype.now = function() {
         return (this.rt.clock.now() - this.start) / 1e3;
@@ -2392,6 +2760,13 @@
       };
       Session2.prototype.select = function() {
         var ipState = this.rt.store.ip(this.rt.client.ip);
+        var bonus = {};
+        if (this.layersEnabled)
+          for (var i = 0; i < this.views.length; i++) {
+            var v = this.views[i];
+            if (v.depth && v.depth.bands.length >= 4)
+              bonus[v.id] = 1.5;
+          }
         this.view = selectView({
           views: this.views,
           tier: this.tier,
@@ -2399,25 +2774,33 @@
           lastView: ipState.lastView || null,
           forced: this.cfg.view,
           weights: this.cfg.weights,
-          rng: this.rt.rng
+          rng: this.rt.rng,
+          bonus: bonus
         });
         ipState.lastView = this.view.id;
         this.rt.store.setIp(this.rt.client.ip, ipState);
+        this.depthOverride = {};
+        this.writeDepthTable();
         this.ctx = this.makeCtx();
         this.view.reset(this.ctx);
         var self = this;
         this.core.on(function(e) {
           self.view.onEvent(e, self.ctx);
+          self.playFor(e);
         });
+        this.ambientFor();
       };
       Session2.prototype.switchView = function(dir) {
         var list = this.views;
         var i = list.indexOf(this.view);
         i = (i + dir + list.length) % list.length;
         this.view = list[i];
+        this.depthOverride = {};
+        this.writeDepthTable();
         this.ctx = this.makeCtx();
         this.view.reset(this.ctx);
         this.writer.invalidate();
+        this.ambientFor();
         this.core.dirty = true;
       };
       Session2.prototype.setTier = function(t) {
@@ -2427,6 +2810,7 @@
         this.writer.budget = budgetFor(t);
         this.ctx = this.makeCtx();
         this.view.reset(this.ctx);
+        this.ambientFor();
         this.core.dirty = true;
         this.rt.log.info("future-login tier -> " + t);
       };
@@ -2441,7 +2825,7 @@
         if (this.cfg.color)
           return;
         try {
-          var r = probeColorDepth(this.rt.term, 400);
+          var r = probeColorDepth(this.rt.term, 400, this.clockNow);
           this.probe = r;
           this.rt.log.info("color " + r.depth + " (" + r.reason + ")" + (r.sixel ? ", sixel" : "") + (r.terminal ? ", " + r.terminal : ""));
           this.setDepth(r.depth);
@@ -2494,6 +2878,19 @@
         this.view.reset(this.ctx);
         this.writer.reset();
         this.core.dirty = true;
+      };
+      Session2.prototype.recedeArt = function() {
+        if (!this.layersEnabled || !this.artGrid)
+          return;
+        var term = this.rt.term, g = this.artGrid;
+        for (var i = 0; i < g.layer.length; i++)
+          g.layer[i] = Session2.ART_LAYER;
+        this.writer.invalidate();
+        this.writer.flush(g, null);
+        for (var k = 1; k <= 8; k++) {
+          term.write(defineTextLayerSeq(Session2.ART_LAYER, k * 2.25));
+          this.rt.clock.sleep(70);
+        }
       };
       Session2.prototype.startMelt = function() {
         if (!this.artGrid || this.tier === "static") {
@@ -2609,6 +3006,7 @@
         term.mouseOn();
         if (initialKey)
           core.input(initialKey);
+        this.recedeArt();
         this.startMelt();
         this.writer.reset();
         this.draw();
@@ -2630,7 +3028,7 @@
               this.probeLink();
             else if (core.mode === "name" && now - this.lastSizeProbe > 1500) {
               this.lastSizeProbe = now;
-              var s = probeSize(term, 400);
+              var s = probeSize(term, 400, this.clockNow);
               if (s)
                 this.resize(s);
             }
@@ -2643,11 +3041,16 @@
           if (core.dirty || due || this.melting)
             this.draw();
         }
+        if (this.player)
+          this.player.stop();
         term.clearHotspots();
         term.mouseOff();
         this.writer.reset();
+        if (this.layersEnabled)
+          term.write(selectTextLayerSeq(0) + depthTableWire([], {}, 0));
         return core.handoff || "hangup";
       };
+      Session2.ART_LAYER = 15;
       Session2.RANK = { full: 0, lite: 1, static: 2 };
       Session2.LAG_LITE_MS = 250;
       Session2.LAG_SLOW_MS = 800;
@@ -2656,11 +3059,13 @@
   );
   function runSession(rt, cfg, views2, hooks) {
     var s = new Session(rt, cfg, views2);
-    var probed = probeSize(rt.term, 1500);
+    var probed = probeSize(rt.term, 1500, s.clockNow);
     if (probed)
       s.resize(probed);
     var key = s.artStage();
     s.probeColor();
+    s.probeDepth();
+    s.probeAudio();
     s.select();
     var handoff = s.run(key);
     var res = { handoff: handoff, core: s.core, view: s.view, size: s.size, tier: s.tier, depth: s.depth };
@@ -2686,7 +3091,8 @@
       host: "",
       webUrl: "",
       inactiveHangup: 30,
-      linkProbeIntervalS: 10
+      linkProbeIntervalS: 10,
+      depthSpread: 3
     };
   }
 
@@ -3153,6 +3559,10 @@
         _this.tiers = ["full", "lite", "static"];
         _this.skin = { fg: 2, bg: 0, title: 10, hiFg: 0, hiBg: 2, barFg: 2 };
         _this.depth = { bands: ["scene", "log", "backdrop"], depths: { scene: 0.08, log: 0.35, backdrop: 1 } };
+        _this.sounds = {
+          key: [{ w: "SQ", f: 2600, ms: 5 }],
+          success: [{ w: "SAW", f: 220, ms: 150 }, { w: "SAW", f: 110, ms: 200 }, { w: "SAW", f: 55, ms: 300 }]
+        };
         _this.t0 = 0;
         _this.log = [];
         _this.bootLen = 0;
@@ -3313,6 +3723,11 @@
         _this.tiers = ["full", "lite", "static"];
         _this.skin = { fg: 15, bg: 1, title: 14, hiFg: 15, hiBg: 5, barFg: 15 };
         _this.depth = { bands: ["scene", "doorman", "door", "backdrop"], depths: { scene: 0.08, doorman: 0.4, door: 0.75, backdrop: 1 } };
+        _this.sounds = {
+          key: [{ w: "SQ", f: 1800, ms: 6 }],
+          badpass: [{ w: "SIN", f: 220, ms: 120 }, { w: "SIN", f: 180, ms: 160 }],
+          success: [{ w: "SIN", f: 523, ms: 100 }, { w: "SIN", f: 784, ms: 220 }]
+        };
         _this.line = "";
         _this.lineAt = 0;
         return _this;
@@ -3491,6 +3906,11 @@
         _this.tiers = ["full", "lite", "static"];
         _this.skin = { fg: 14, bg: 0, title: 14, hiFg: 0, hiBg: 3, barFg: 14, dbl: true, upper: true };
         _this.depth = { bands: ["scene", "rows", "board", "backdrop"], depths: { scene: 0.08, rows: 0.3, board: 0.55, backdrop: 1 } };
+        _this.sounds = {
+          key: [{ w: "SQ", f: 300, ms: 6 }, { w: "SQ", f: 260, ms: 6 }],
+          found: [{ w: "SQ", f: 300, ms: 6 }, { w: "SQ", f: 260, ms: 6 }, { w: "SQ", f: 300, ms: 6 }, { w: "SIN", f: 880, ms: 120 }],
+          success: [{ w: "SIN", f: 660, ms: 120 }, { w: "SIN", f: 880, ms: 120 }, { w: "SIN", f: 1100, ms: 240 }]
+        };
         _this.rows = [];
         _this.nextLife = 0;
         _this.lastStep = 0;
@@ -3638,6 +4058,12 @@
         _this.tiers = ["full", "lite", "static"];
         _this.skin = { fg: 14, bg: 0, title: 14, hiFg: 0, hiBg: 6, barFg: 7, dbl: true };
         _this.depth = { bands: ["scene", "tumblers", "dial", "backdrop"], depths: { scene: 0.08, tumblers: 0.3, dial: 0.6, backdrop: 1 } };
+        _this.sounds = {
+          key: [{ w: "SQ", f: 2200, ms: 8 }],
+          back: [{ w: "SQ", f: 1600, ms: 8 }],
+          found: [{ w: "SQ", f: 160, ms: 40 }, { w: "SILENCE", f: 100, ms: 40 }, { w: "SQ", f: 120, ms: 70 }],
+          success: [{ w: "SAW", f: 60, ms: 400 }, { w: "SIN", f: 523, ms: 120 }, { w: "SIN", f: 784, ms: 260 }]
+        };
         _this.ang = 0;
         _this.target = 0;
         _this.tmp = new Grid(SCENE_W, SCENE_H);
@@ -3782,6 +4208,12 @@
         _this.tiers = ["full", "lite", "static"];
         _this.skin = { fg: 6, bg: 0, title: 14, hiFg: 0, hiBg: 6, barFg: 14, dbl: true };
         _this.depth = { bands: ["scene", "needle", "dial", "cabinet", "backdrop"], depths: { scene: 0.08, needle: 0.2, dial: 0.45, cabinet: 0.7, backdrop: 1 } };
+        _this.sounds = {
+          key: [{ w: "SIN", f: 600, ms: 20 }, { w: "SIN", f: 900, ms: 20 }],
+          badpass: [{ w: "SAW", f: 90, ms: 300 }],
+          success: [{ w: "SIN", f: 440, ms: 500 }]
+        };
+        _this.ambient = "hiss";
         _this.needle = 8;
         return _this;
       }
@@ -3886,6 +4318,12 @@
         _this.tiers = ["full", "lite", "static"];
         _this.skin = { fg: 12, bg: 0, title: 14, hiFg: 15, hiBg: 4, barFg: 11, upper: true };
         _this.depth = { bands: ["scene", "logo", "table", "backdrop"], depths: { scene: 0.08, logo: 0.15, table: 0.45, backdrop: 1 } };
+        _this.sounds = {
+          key: [{ w: "SQ", f: 1046, ms: 25 }],
+          found: [{ w: "SQ", f: 1318, ms: 60 }, { w: "SQ", f: 1568, ms: 60 }],
+          badpass: [{ w: "SQ", f: 196, ms: 120 }, { w: "SQ", f: 147, ms: 220 }],
+          success: [{ w: "SQ", f: 523, ms: 80 }, { w: "SQ", f: 659, ms: 80 }, { w: "SQ", f: 784, ms: 80 }, { w: "SQ", f: 1046, ms: 160 }, { w: "SQ", f: 784, ms: 80 }, { w: "SQ", f: 1046, ms: 320 }]
+        };
         _this.scores = [];
         _this.stars = [];
         return _this;
@@ -3976,6 +4414,11 @@
         _this.tiers = ["full", "lite", "static"];
         _this.skin = { fg: 9, bg: 0, title: 11, hiFg: 15, hiBg: 1, barFg: 9, dbl: true };
         _this.depth = { bands: ["scene", "falling", "blocks", "well", "backdrop"], depths: { scene: 0.08, falling: 0.15, blocks: 0.45, well: 0.7, backdrop: 1 } };
+        _this.sounds = {
+          key: [{ w: "SAW", f: 80, ms: 40 }],
+          found: [{ w: "SIN", f: 440, ms: 40 }, { w: "SIN", f: 660, ms: 40 }, { w: "SIN", f: 880, ms: 40 }, { w: "SIN", f: 1320, ms: 120 }],
+          badpass: [{ w: "SAW", f: 120, ms: 60 }, { w: "SAW", f: 90, ms: 60 }, { w: "SAW", f: 60, ms: 120 }]
+        };
         _this.spawn = [];
         _this.clearing = null;
         _this.lastPass = "";
@@ -4222,6 +4665,12 @@
         _this.tiers = ["full", "lite"];
         _this.skin = { fg: 11, bg: 1, title: 15, hiFg: 0, hiBg: 3, barFg: 11 };
         _this.depth = { bands: ["scene", "bubbles", "fish", "water", "backdrop"], depths: { scene: 0.08, bubbles: 0.2, fish: 0.5, water: 0.8, backdrop: 1 } };
+        _this.sounds = {
+          key: [{ w: "SIN", f: 1800, ms: 25 }, { w: "SIN", f: 900, ms: 20 }],
+          badpass: [{ w: "SAW", f: 200, ms: 60 }, { w: "SAW", f: 140, ms: 160 }],
+          success: [{ w: "SIN", f: 392, ms: 200 }, { w: "SIN", f: 494, ms: 200 }, { w: "SIN", f: 587, ms: 400 }]
+        };
+        _this.ambient = "water";
         _this.fish = [];
         _this.rings = [];
         _this.bubbles = [];
@@ -4360,6 +4809,10 @@
         _this.tiers = ["full", "lite"];
         _this.skin = { fg: 13, bg: 0, title: 15, hiFg: 15, hiBg: 5, barFg: 13 };
         _this.depth = { bands: ["scene", "rain", "panel", "sign", "backdrop"], depths: { scene: 0.08, rain: 0.12, panel: 0.4, sign: 0.6, backdrop: 1 } };
+        _this.sounds = {
+          success: [{ w: "SAW", f: 120, ms: 350 }, { w: "SIN", f: 660, ms: 120 }]
+        };
+        _this.ambient = "rain";
         _this.drops = [];
         _this.dead = -1;
         _this.deadUntil = 0;

@@ -11,6 +11,7 @@
  * Sixel: CTerm by its CTDA (CSI < c) attribute 4; everyone else by DA1 attribute 4.
  */
 import { TerminalIo, ColorDepth } from '../runtime/types';
+import { Now } from './size';
 
 export const QUERIES = '\x1b[>q' + '\x1b[38;2;1;2;3m\x1bP$qm\x1b\\\x1b[0m' + '\x1b[?2;1S' + '\x1b[c';
 const CTDA_QUERY = '\x1b[<c';
@@ -133,11 +134,11 @@ export function decide(s: Signals, timeoutMs: number): ProbeResult {
 }
 
 /** Read until a DA reply (CSI ... c) lands or the deadline passes. */
-function readUntilDA(term: TerminalIo, timeoutMs: number, seed: string): string {
-  const deadline = Date.now() + Math.max(1, timeoutMs);
+function readUntilDA(term: TerminalIo, timeoutMs: number, seed: string, now: Now): string {
+  const deadline = now() + Math.max(1, timeoutMs);
   let buf = seed;
-  while (buf.length < 2048 && Date.now() < deadline) {
-    const remaining = deadline - Date.now();
+  while (buf.length < 2048 && now() < deadline) {
+    const remaining = deadline - now();
     const v = term.readByte(Math.max(1, Math.min(50, remaining)));
     if (v < 0) continue;
     buf += String.fromCharCode(v & 255);
@@ -146,14 +147,14 @@ function readUntilDA(term: TerminalIo, timeoutMs: number, seed: string): string 
   return buf;
 }
 
-export function probeColorDepth(term: TerminalIo, timeoutMs: number): ProbeResult {
+export function probeColorDepth(term: TerminalIo, timeoutMs: number, now: Now): ProbeResult {
   if (!term.ansi()) return decide(blank(), timeoutMs);
   term.write(QUERIES);
-  let buf = readUntilDA(term, timeoutMs, '');
+  let buf = readUntilDA(term, timeoutMs, '', now);
   let sig = scan(buf);
   if (sig.ctermOK) {
     term.write(CTDA_QUERY + '\x1b[c');
-    buf = readUntilDA(term, Math.min(timeoutMs, 300), buf);
+    buf = readUntilDA(term, Math.min(timeoutMs, 300), buf, now);
     sig = scan(buf);
   }
   if (sig.leftover) term.unget(sig.leftover);

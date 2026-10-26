@@ -22,6 +22,11 @@ export class StackView extends ComposedView {
   tiers: Tier[] = ['full', 'lite', 'static'];
   skin: PanelSkin = { fg: 9, bg: 0, title: 11, hiFg: 15, hiBg: 1, barFg: 9, dbl: true };
   override depth = { bands: ['scene', 'falling', 'blocks', 'well', 'backdrop'], depths: { scene: 0.08, falling: 0.15, blocks: 0.45, well: 0.7, backdrop: 1 } };
+  override sounds = {
+    key: [{ w: 'SAW' as const, f: 80, ms: 40 }],
+    found: [{ w: 'SIN' as const, f: 440, ms: 40 }, { w: 'SIN' as const, f: 660, ms: 40 }, { w: 'SIN' as const, f: 880, ms: 40 }, { w: 'SIN' as const, f: 1320, ms: 120 }],
+    badpass: [{ w: 'SAW' as const, f: 120, ms: 60 }, { w: 'SAW' as const, f: 90, ms: 60 }, { w: 'SAW' as const, f: 60, ms: 120 }],
+  };
   private spawn: number[] = [];
   private clearing: Clear | null = null;
   private lastPass = '';

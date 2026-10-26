@@ -35,7 +35,7 @@ describe('termprobe', () => {
   it('runs through the terminal and ungets leftovers', () => {
     const rt = createFakeRuntime();
     rt.term.pending = 'x\x1b[=67;84;101;114;109;1;332c';
-    const r = probeColorDepth(rt.term, 200);
+    const r = probeColorDepth(rt.term, 200, () => rt.clock.now());
     expect(r.depth).toBe('true');
     expect(rt.term.pending).toBe('x');
   });

@@ -20,6 +20,10 @@ export class ColdStartView extends ComposedView {
   tiers: Tier[] = ['full', 'lite', 'static'];
   skin: PanelSkin = { fg: 2, bg: 0, title: 10, hiFg: 0, hiBg: 2, barFg: 2 };
   override depth = { bands: ['scene', 'log', 'backdrop'], depths: { scene: 0.08, log: 0.35, backdrop: 1 } };
+  override sounds = {
+    key: [{ w: 'SQ' as const, f: 2600, ms: 5 }],
+    success: [{ w: 'SAW' as const, f: 220, ms: 150 }, { w: 'SAW' as const, f: 110, ms: 200 }, { w: 'SAW' as const, f: 55, ms: 300 }],
+  };
   private t0 = 0;
   private log: Line[] = [];
   private bootLen = 0;

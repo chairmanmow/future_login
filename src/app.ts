@@ -9,6 +9,9 @@ import { Writer } from './render/writer';
 import { parseArt, Art } from './render/art';
 import { probeSize } from './probe/size';
 import { probeColorDepth, ProbeResult } from './probe/termprobe';
+import { probe3d, may3dbbs, supportsTextLayers, depthTableWire, defineTextLayerSeq, selectTextLayerSeq, Version3d } from './probe/depth3d';
+import { Player, detectSink } from './audio/player';
+import { DEFAULT_SOUNDS } from './audio/apc';
 import { LoginCore, Handoff, CoreEvent } from './core/login';
 import { View, ViewContext, Size, CHROME_ROWS } from './views/view';
 import { drawChrome, Hotspot, ChromeState } from './chrome/chrome';
@@ -63,6 +66,11 @@ export class Session {
   layersEnabled = false;
   layerTable: { [band: string]: number } = {};
   probe: ProbeResult | null = null;
+  clockNow = (): number => this.rt.clock.now();
+  player: Player | null = null;
+  version3d: Version3d | null = null;
+  private depthOverride: { [band: string]: number } = {};
+  private static ART_LAYER = 15;
   // link re-probe state (same shape as the previous module's)
   private lastLinkProbe = 0;
   private goodStreak = 0;
@@ -91,7 +99,69 @@ export class Session {
     return {
       core: this.core, rt: this.rt, size: this.size, tier: this.tier, depth: this.depth, cursor: null,
       layerOf: function (band: string): number { return self.layersEnabled ? (self.layerTable[band] || 0) : 0; },
+      layerDepth: function (band: string, world: number | null): void {
+        if (!self.layersEnabled) return;
+        if (world === null) delete self.depthOverride[band]; else self.depthOverride[band] = world;
+        self.writeDepthTable();
+      },
     };
+  }
+
+  /** Push the view's band table to the client; cheap enough to resend on any change. */
+  private writeDepthTable(): void {
+    if (!this.layersEnabled) return;
+    const d = this.view.depth || { bands: ['scene'], depths: { scene: 0.08 } };
+    const bands = d.bands.slice();
+    this.layerTable = {};
+    for (let i = 0; i < bands.length && i < 14; i++) this.layerTable[bands[i] as string] = i + 1;
+    this.rt.term.write(depthTableWire(bands, d.depths, this.cfg.depthSpread, this.depthOverride));
+  }
+
+  // ---- sound and depth probes --------------------------------------------------------
+  probeAudio(): void {
+    if (!this.cfg.sound || this.tier === 'static') return;
+    try {
+      const kind = detectSink(this.rt.term, this.clockNow);
+      const st = this.rt.store.ip(this.rt.client.ip);
+      this.player = new Player(this.rt.term, kind, !!st.muted, () => this.rt.rng.next());
+      this.rt.log.info('audio ' + kind);
+      if (kind === 'none') return;
+      const self = this;
+      this.core.audio = {
+        supported: function (): boolean { return !!self.player && self.player.supported(); },
+        muted: function (): boolean { return !!self.player && self.player.muted(); },
+        toggle: function (): void {
+          if (!self.player) return;
+          self.player.setMuted(!self.player.muted());
+          const s = self.rt.store.ip(self.rt.client.ip); s.muted = self.player.muted(); self.rt.store.setIp(self.rt.client.ip, s);
+        },
+      };
+    } catch (e) { this.rt.log.warn('audio probe failed: ' + e); }
+  }
+
+  probeDepth(): void {
+    if (!this.cfg.depth3d) return;
+    const term = this.rt.term;
+    if (!may3dbbs(term.ctermVersion(), this.probe ? this.probe.ctermMinor : 0)) return;
+    try {
+      const v = probe3d(term, 500, this.clockNow);
+      this.version3d = v;
+      if (!supportsTextLayers(v)) return;
+      this.layersEnabled = true;
+      this.writer.layersEnabled = true;
+      this.rt.log.info('3dBBS ' + (v as Version3d).major + '.' + (v as Version3d).minor + ': text depth on, spread ' + this.cfg.depthSpread);
+    } catch (e) { this.rt.log.warn('3dBBS probe failed: ' + e); }
+  }
+
+  private playFor(e: string): void {
+    if (!this.player) return;
+    const own = this.view.sounds ? this.view.sounds[e] : undefined;
+    this.player.play(own || DEFAULT_SOUNDS[e]);
+  }
+
+  private ambientFor(): void {
+    if (!this.player) return;
+    this.player.ambient(this.tier === 'full' && this.view.ambient ? this.view.ambient : 'none');
   }
 
   now(): number { return (this.rt.clock.now() - this.start) / 1000; }
@@ -148,16 +218,22 @@ export class Session {
   // ---- selection ---------------------------------------------------------------------
   select(): void {
     const ipState = this.rt.store.ip(this.rt.client.ip);
+    // on 3dBBS, the views with the most depth are the better pick
+    const bonus: { [id: string]: number } = {};
+    if (this.layersEnabled) for (let i = 0; i < this.views.length; i++) { const v = this.views[i] as View; if (v.depth && v.depth.bands.length >= 4) bonus[v.id] = 1.5; }
     this.view = selectView({
       views: this.views, tier: this.tier, size: this.size, lastView: ipState.lastView || null,
-      forced: this.cfg.view, weights: this.cfg.weights, rng: this.rt.rng,
+      forced: this.cfg.view, weights: this.cfg.weights, rng: this.rt.rng, bonus: bonus,
     });
     ipState.lastView = this.view.id;
     this.rt.store.setIp(this.rt.client.ip, ipState);
+    this.depthOverride = {};
+    this.writeDepthTable();
     this.ctx = this.makeCtx();
     this.view.reset(this.ctx);
     const self = this;
-    this.core.on(function (e: CoreEvent) { self.view.onEvent(e, self.ctx); });
+    this.core.on(function (e: CoreEvent) { self.view.onEvent(e, self.ctx); self.playFor(e); });
+    this.ambientFor();
   }
 
   /** Switch views live (sysop test key); the core carries on. */
@@ -166,9 +242,12 @@ export class Session {
     let i = list.indexOf(this.view);
     i = (i + dir + list.length) % list.length;
     this.view = list[i] as View;
+    this.depthOverride = {};
+    this.writeDepthTable();
     this.ctx = this.makeCtx();
     this.view.reset(this.ctx);
     this.writer.invalidate();
+    this.ambientFor();
     this.core.dirty = true;
   }
 
@@ -178,6 +257,7 @@ export class Session {
     this.writer.budget = budgetFor(t);
     this.ctx = this.makeCtx();
     this.view.reset(this.ctx);
+    this.ambientFor();
     this.core.dirty = true;
     this.rt.log.info('future-login tier -> ' + t);
   }
@@ -190,7 +270,7 @@ export class Session {
   probeColor(): void {
     if (this.cfg.color) return;
     try {
-      const r = probeColorDepth(this.rt.term, 400);
+      const r = probeColorDepth(this.rt.term, 400, this.clockNow);
       this.probe = r;
       this.rt.log.info('color ' + r.depth + ' (' + r.reason + ')' + (r.sixel ? ', sixel' : '') + (r.terminal ? ', ' + r.terminal : ''));
       this.setDepth(r.depth);
@@ -242,6 +322,16 @@ export class Session {
     this.view.reset(this.ctx);
     this.writer.reset();
     this.core.dirty = true;
+  }
+
+  /** On 3dBBS the art sinks into the distance before it melts. */
+  private recedeArt(): void {
+    if (!this.layersEnabled || !this.artGrid) return;
+    const term = this.rt.term, g = this.artGrid;
+    for (let i = 0; i < g.layer.length; i++) g.layer[i] = Session.ART_LAYER;
+    this.writer.invalidate();
+    this.writer.flush(g, null);
+    for (let k = 1; k <= 8; k++) { term.write(defineTextLayerSeq(Session.ART_LAYER, k * 2.25)); this.rt.clock.sleep(70); }
   }
 
   private startMelt(): void {
@@ -324,6 +414,7 @@ export class Session {
     this.writer.budget = budgetFor(this.tier);
     term.mouseOn();
     if (initialKey) core.input(initialKey);
+    this.recedeArt();
     this.startMelt();
     this.writer.reset();
     this.draw();
@@ -340,7 +431,7 @@ export class Session {
         if (now - this.lastLinkProbe > cfg.linkProbeIntervalS * 1000 && this.probeTurn++ % 2 === 0) this.probeLink();
         else if (core.mode === 'name' && now - this.lastSizeProbe > 1500) {
           this.lastSizeProbe = now;
-          const s = probeSize(term, 400);
+          const s = probeSize(term, 400, this.clockNow);
           if (s) this.resize(s);
         }
       }
@@ -351,19 +442,23 @@ export class Session {
       if (core.dirty || due || this.melting) this.draw();
     }
     // leave the terminal the way we found it
+    if (this.player) this.player.stop();
     term.clearHotspots();
     term.mouseOff();
     this.writer.reset();
+    if (this.layersEnabled) term.write(selectTextLayerSeq(0) + depthTableWire([], {}, 0));
     return core.handoff || 'hangup';
   }
 }
 
 export function runSession(rt: Runtime, cfg: AppConfig, views: View[], hooks?: SessionHooks): SessionResult {
   const s = new Session(rt, cfg, views);
-  const probed = probeSize(rt.term, 1500);
+  const probed = probeSize(rt.term, 1500, s.clockNow);
   if (probed) s.resize(probed);
   const key = s.artStage();
   s.probeColor();
+  s.probeDepth();
+  s.probeAudio();
   s.select();
   const handoff = s.run(key);
   const res: SessionResult = { handoff: handoff, core: s.core, view: s.view, size: s.size, tier: s.tier, depth: s.depth };
