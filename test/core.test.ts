@@ -1,0 +1,126 @@
+import { describe, it, expect } from 'vitest';
+import { LoginCore } from '../src/core/login';
+import { createFakeRuntime } from '../src/runtime/fake';
+import { selectView } from '../src/select/selector';
+import { createViews } from '../src/views/all';
+import { configFromIni } from '../src/config';
+import { leetHandle, distance, wrap, maskEmail } from '../src/core/std';
+
+function typeIn(core: LoginCore, s: string): void { for (const c of s) core.input(c); core.input('Enter'); }
+
+describe('core', () => {
+  it('sends "new" to signup without any lookup', () => {
+    const rt = createFakeRuntime();
+    rt.accounts.users.push({ number: 9, alias: 'New', email: '', disabled: false, isSysop: false, password: 'SSH' });
+    const core = new LoginCore(rt);
+    typeIn(core, 'New');
+    expect(core.handoff).toBe('signup');
+    expect(core.acct).toBeNull();
+  });
+  it('suggests a near miss and lets the caller take it', () => {
+    const core = new LoginCore(createFakeRuntime());
+    typeIn(core, 'nightowi');
+    expect(core.panel?.id).toBe('notfound');
+    expect(core.panel?.items[0]?.label).toBe('Yes, I am nightowl');
+    core.input('Enter');
+    expect(core.mode).toBe('password');
+    expect(core.acct?.alias).toBe('nightowl');
+  });
+  it('escalates password misses into the help panel', () => {
+    const core = new LoginCore(createFakeRuntime());
+    typeIn(core, 'nightowl');
+    typeIn(core, 'a'); expect(core.msg).toMatch(/case-sensitive/);
+    typeIn(core, 'b'); expect(core.sel).toBe(core.barIndex('stuck'));
+    typeIn(core, 'c'); expect(core.panel?.id).toBe('stuck');
+  });
+  it('resets by code and signs in with the new password', () => {
+    const rt = createFakeRuntime();
+    const core = new LoginCore(rt);
+    typeIn(core, 'nightowl');
+    core.openPanel('recover');
+    core.input('Enter'); // send the code
+    expect(core.panel?.id).toBe('code');
+    const code = rt.mail.lastCode();
+    expect(code).toMatch(/^\d{6}$/);
+    typeIn(core, '000000');
+    expect(core.panel?.note).toMatch(/match/);
+    typeIn(core, code);
+    expect(core.panel?.id).toBe('newpass');
+    typeIn(core, 'moonlit'); typeIn(core, 'moonlit');
+    expect(core.mode).toBe('success');
+    expect(rt.accounts.loggedIn).toBe('nightowl');
+    expect(rt.store.reset('nightowl')).toBeNull();
+  });
+  it('no email on file routes to the sysop with a prefilled message', () => {
+    const core = new LoginCore(createFakeRuntime());
+    typeIn(core, 'moth');
+    core.openPanel('recover');
+    expect(core.panel?.body[0]).toMatch(/no email on file/);
+    core.input('Enter');
+    expect(core.panel?.id).toBe('contact');
+    expect(core.panel?.fields[2]?.value).toMatch(/reset the password for moth/);
+  });
+  it('rate limits sysop messages per IP', () => {
+    const rt = createFakeRuntime();
+    const core = new LoginCore(rt, { sysopMessagesPerHour: 1 });
+    core.openPanel('contact');
+    core.input('ArrowDown'); core.input('ArrowDown'); typeIn(core, 'hello');
+    core.input('Enter'); // warned about no email
+    core.input('Enter'); // sent anyway
+    expect(core.panel?.id).toBe('sent');
+    core.openPanel('contact');
+    core.input('ArrowDown'); core.input('ArrowDown'); typeIn(core, 'again'); core.input('Enter'); core.input('Enter');
+    expect(core.panel?.id).toBe('contact');
+    expect(core.panel?.note).toMatch(/sent a few/);
+  });
+  it('Esc goes back, never hangs up', () => {
+    const core = new LoginCore(createFakeRuntime());
+    typeIn(core, 'nightowl');
+    core.input('Escape');
+    expect(core.mode).toBe('name');
+    core.input('Escape');
+    expect(core.handoff).toBeNull();
+  });
+  it('a disabled account gets its own panel', () => {
+    const core = new LoginCore(createFakeRuntime());
+    typeIn(core, 'ghost');
+    expect(core.panel?.id).toBe('disabled');
+  });
+  it('nudges an idle first-time caller once', () => {
+    const rt = createFakeRuntime();
+    const core = new LoginCore(rt, { nudgeSeconds: 2 });
+    rt.clock.t += 3000; core.tick();
+    expect(core.panel?.id).toBe('nudge');
+    core.closePanel(); rt.clock.t += 3000; core.tick();
+    expect(core.panel).toBeNull();
+  });
+});
+
+describe('selector', () => {
+  it('skips the last view and honors a forced one', () => {
+    const views = createViews();
+    const v = selectView({ views, tier: 'full', size: { cols: 80, rows: 24 }, lastView: null, forced: 'classic', weights: {}, rng: { next: () => 0.5 } });
+    expect(v.id).toBe('classic');
+  });
+});
+
+describe('config', () => {
+  it('reads the ini keys with defaults', () => {
+    const cfg = configFromIni('[future_login]\nallow_guest = true\nview = classic\nweight.vault = 3\ncolor = 256\nsysop_handle = zz\n');
+    expect(cfg.core.allowGuest).toBe(true);
+    expect(cfg.view).toBe('classic');
+    expect(cfg.weights['vault']).toBe(3);
+    expect(cfg.color).toBe('256');
+    expect(cfg.core.sysopHandle).toBe('zz');
+    expect(configFromIni('').core.maxTries).toBe(3);
+  });
+});
+
+describe('std', () => {
+  it('helpers', () => {
+    expect(leetHandle('HM Derdoc')).toBe('hm.d3rd0c');
+    expect(distance('nightowi', 'nightowl')).toBe(1);
+    expect(wrap('one two three four', 9)).toEqual(['one two', 'three', 'four']);
+    expect(maskEmail('nightowl@example.net')).toBe('n******l@example.net');
+  });
+});

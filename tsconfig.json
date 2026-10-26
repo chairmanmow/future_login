@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    /* The BBS engine is SpiderMonkey 1.8.5: ES5 only. lib ES5 keeps Map/Set/
+       Promise/Object.assign out of the source; shims live in src/core/std.ts. */
+    "target": "ES5",
+    "lib": ["ES5"],
+    "module": "ES2015",
+    "moduleResolution": "bundler",
+    "importHelpers": true,
+    "skipLibCheck": true,
+    "strict": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUncheckedIndexedAccess": true,
+    "forceConsistentCasingInFileNames": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "types": []
+  },
+  "include": ["src/**/*.ts", "types/**/*.d.ts", "test/**/*.ts"]
+}
