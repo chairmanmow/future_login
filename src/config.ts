@@ -70,6 +70,11 @@ function bool(v: string | undefined, d: boolean): boolean {
   if (v === undefined) return d;
   return /^(true|yes|on|1)$/i.test(v);
 }
+/** auto | on | off: only an explicit off/false/no/0 disables; blank, auto and on all enable. */
+function onOff(v: string | undefined, d: boolean): boolean {
+  if (v === undefined || v === '') return d;
+  return !/^(off|false|no|0)$/i.test(v);
+}
 function num(v: string | undefined, d: number): number {
   if (v === undefined) return d;
   const n = parseFloat(v);
@@ -99,8 +104,8 @@ export function configFromIni(raw: string): AppConfig {
   cfg.tier = tier === 'full' || tier === 'lite' || tier === 'static' ? tier : null;
   const color = s['color'];
   cfg.color = color === 'true' || color === '256' || color === '16' ? color : null;
-  cfg.sound = bool(s['sound'], true) && s['sound'] !== 'off';
-  cfg.depth3d = bool(s['depth3d'], true) && s['depth3d'] !== 'off' && bool(s['scene3d.text_depth'], true);
+  cfg.sound = onOff(s['sound'], true);
+  cfg.depth3d = onOff(s['depth3d'], true) && onOff(s['scene3d.text_depth'], true);
   cfg.depthSpread = Math.max(0.5, Math.min(8, num(s['scene3d.text_depth_spread'], 3)));
   cfg.host = s['host'] || '';
   cfg.webUrl = s['web_url'] || '';

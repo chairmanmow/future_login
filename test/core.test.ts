@@ -114,6 +114,15 @@ describe('config', () => {
     expect(cfg.core.sysopHandle).toBe('zz');
     expect(configFromIni('').core.maxTries).toBe(3);
   });
+  it('sound and depth3d are on for auto, blank and on; off only when told', () => {
+    expect(configFromIni('[future_login]\nsound = auto\ndepth3d = auto\n').sound).toBe(true);
+    expect(configFromIni('[future_login]\nsound = auto\ndepth3d = auto\n').depth3d).toBe(true);
+    expect(configFromIni('[future_login]\nsound =\n').sound).toBe(true);
+    expect(configFromIni('[future_login]\nsound = on\n').sound).toBe(true);
+    expect(configFromIni('[future_login]\nsound = off\n').sound).toBe(false);
+    expect(configFromIni('[future_login]\ndepth3d = no\n').depth3d).toBe(false);
+    expect(configFromIni('[future_login]\nscene3d.text_depth = false\n').depth3d).toBe(false);
+  });
 });
 
 describe('std', () => {
