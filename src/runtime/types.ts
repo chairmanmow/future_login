@@ -69,6 +69,8 @@ export interface LinkReading { kbps: number; source: string }
 export interface Link {
   tier(): Tier;
   reading(): LinkReading | null;
+  /** One cursor-position round trip in ms, or null when the terminal did not answer. */
+  roundTrip(): number | null;
 }
 
 export interface IpState {

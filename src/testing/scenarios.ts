@@ -75,6 +75,8 @@ export interface RunOptions {
   cols?: number;
   rows?: number;
   cfg?: Partial<AppConfig>;
+  /** Adjust the fake runtime before the session starts. */
+  setup?(rt: FakeRuntime): void;
 }
 
 export interface RunOutcome { rt: FakeRuntime; res: SessionResult; ok: boolean; problems: string[] }
@@ -88,8 +90,9 @@ export function runScenario(o: RunOptions): RunOutcome {
   const cfg = { ...defaultConfig(), ...(o.cfg || {}) };
   cfg.view = o.view.id;
   cfg.color = o.depth;
-  cfg.tier = o.tier;
+  if (!o.cfg || o.cfg.tier === undefined) cfg.tier = o.tier;
   cfg.successHoldMs = 800;
+  if (o.setup) o.setup(rt);
   const s = new Script(rt.clock.now());
   o.scenario.script(s);
   rt.term.script = s.keys;
@@ -116,5 +119,6 @@ export function runScenario(o: RunOptions): RunOutcome {
   if (/\x1b\[[0-9;]*;4[89]m/.test(out) || /\x1b\[[0-9;]*;4[0-7];1m/.test(out)) problems.push('bright background');
   const br = '\x1b[' + rt.term.rowsN + ';' + rt.term.colsN + 'H';
   if (out.indexOf(br) >= 0) problems.push('bottom-right cell written');
+  for (let i = 0; i < out.length; i++) if (out.charCodeAt(i) > 255) { problems.push('non-CP437 glyph U+' + out.charCodeAt(i).toString(16)); break; }
   return { rt: rt, res: res, ok: !problems.length, problems: problems };
 }

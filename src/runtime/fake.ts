@@ -136,8 +136,12 @@ export class FakeMail implements Mail {
 
 export class FakeLink implements Link {
   t: Tier = 'full';
+  /** What a round trip reports; null = unanswered. */
+  lagMs: number | null = 30;
+  trips = 0;
   tier(): Tier { return this.t; }
   reading(): LinkReading | null { return { kbps: this.t === 'full' ? 40 : this.t === 'lite' ? 5 : 1.5, source: 'fake' }; }
+  roundTrip(): number | null { this.trips++; return this.lagMs; }
 }
 
 export class FakeStore implements Store {

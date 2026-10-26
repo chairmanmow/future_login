@@ -172,6 +172,7 @@ class SbbsLink implements Link {
   constructor() { try { this.lib = load({}, '/sbbs/mods/load/linkspeed.js'); } catch (e) { log(LOG_WARNING, 'future-login linkspeed unavailable: ' + e); } }
   tier(): Tier { try { const t = this.lib ? this.lib.tier() : 'full'; return t === 'lite' || t === 'static' ? t : 'full'; } catch (e) { return 'full'; } }
   reading(): LinkReading | null { try { return this.lib ? this.lib.reading() : null; } catch (e) { return null; } }
+  roundTrip(): number | null { try { return this.lib ? this.lib.roundTrip() : null; } catch (e) { return null; } }
 }
 
 const STORE_DAYS = 7;

@@ -8,6 +8,7 @@ import { Grid } from './render/grid';
 import { Writer } from './render/writer';
 import { parseArt, Art } from './render/art';
 import { probeSize } from './probe/size';
+import { probeColorDepth, ProbeResult } from './probe/termprobe';
 import { LoginCore, Handoff, CoreEvent } from './core/login';
 import { View, ViewContext, Size, CHROME_ROWS } from './views/view';
 import { drawChrome, Hotspot, ChromeState } from './chrome/chrome';
@@ -61,6 +62,15 @@ export class Session {
   private melting = false;
   layersEnabled = false;
   layerTable: { [band: string]: number } = {};
+  probe: ProbeResult | null = null;
+  // link re-probe state (same shape as the previous module's)
+  private lastLinkProbe = 0;
+  private goodStreak = 0;
+  private ceiling: Tier = 'full';
+  private ceilingUntil = 0;
+  private linkTimeouts = 0;
+  private linkDisabled = false;
+  private probeTurn = 0;
 
   constructor(public rt: Runtime, public cfg: AppConfig, public views: View[]) {
     const term = rt.term;
@@ -176,6 +186,54 @@ export class Session {
     this.depth = d; this.writer.depth = d; this.ctx = this.makeCtx(); this.writer.invalidate(); this.core.dirty = true;
   }
 
+  /** Color depth and sixel from the terminal's own answers; config can pin it. */
+  probeColor(): void {
+    if (this.cfg.color) return;
+    try {
+      const r = probeColorDepth(this.rt.term, 400);
+      this.probe = r;
+      this.rt.log.info('color ' + r.depth + ' (' + r.reason + ')' + (r.sixel ? ', sixel' : '') + (r.terminal ? ', ' + r.terminal : ''));
+      this.setDepth(r.depth);
+    } catch (e) { this.rt.log.warn('color probe failed: ' + e); }
+  }
+
+  private static RANK: { [t: string]: number } = { full: 0, lite: 1, static: 2 };
+  private static LAG_LITE_MS = 250;
+  private static LAG_SLOW_MS = 800;
+
+  /**
+   * While idle, time a cursor round trip. The reply only comes back once the
+   * terminal has drawn everything queued ahead of it, so the lag is what the
+   * caller sees. Lag drops the tier at once; two good readings raise it one
+   * step, never above a ceiling held for two minutes after a drop.
+   */
+  probeLink(): void {
+    if (this.cfg.tier || this.linkDisabled) return;
+    const now = this.rt.clock.now();
+    this.lastLinkProbe = now;
+    const lag = this.rt.link.roundTrip();
+    const rank = Session.RANK;
+    if (lag === null) {
+      this.linkTimeouts++; this.goodStreak = 0;
+      this.setTier('static');
+      if (this.linkTimeouts >= 2) this.linkDisabled = true;
+      return;
+    }
+    if (lag >= Session.LAG_LITE_MS) {
+      let target: Tier = lag >= Session.LAG_SLOW_MS ? 'static' : 'lite';
+      if ((rank[target] as number) <= (rank[this.tier] as number)) target = this.tier === 'full' ? 'lite' : 'static';
+      this.ceiling = target; this.ceilingUntil = now + 120000; this.goodStreak = 0;
+      this.setTier(target);
+      return;
+    }
+    this.goodStreak++;
+    if (now > this.ceilingUntil) this.ceiling = 'full';
+    if (this.goodStreak >= 2 && this.tier !== 'full') {
+      const up: Tier = this.tier === 'static' ? 'lite' : 'full';
+      if ((rank[up] as number) >= (rank[this.ceiling] as number)) { this.setTier(up); this.goodStreak = 0; }
+    }
+  }
+
   resize(size: Size): void {
     if (size.cols === this.size.cols && size.rows === this.size.rows) return;
     this.size = size;
@@ -238,7 +296,11 @@ export class Session {
     if (k === '}') { this.setTier(this.tier === 'full' ? 'lite' : this.tier === 'lite' ? 'static' : 'full'); return true; }
     if (k === '{') { this.setTier(this.tier === 'full' ? 'static' : this.tier === 'static' ? 'lite' : 'full'); return true; }
     if (k === '\\') { this.setDepth(this.depth === '16' ? '256' : this.depth === '256' ? 'true' : '16'); return true; }
-    if (k === '=') { const r = this.rt.link.reading(); this.core.say('view ' + this.view.id + ' tier ' + this.tier + ' color ' + this.depth + ' size ' + this.size.cols + 'x' + this.size.rows + (r ? ' link ' + r.kbps.toFixed(1) + ' KB/s' : ''), 'info'); return true; }
+    if (k === '=') {
+      const r = this.rt.link.reading(), p = this.probe;
+      this.core.say('view ' + this.view.id + ' tier ' + this.tier + ' color ' + this.depth + (p ? ' (' + p.reason + ')' : '') + ' size ' + this.size.cols + 'x' + this.size.rows + (r ? ' link ' + r.kbps.toFixed(1) + ' KB/s' : '') + (p && p.sixel ? ' sixel' : ''), 'info');
+      return true;
+    }
     return false;
   }
 
@@ -272,10 +334,15 @@ export class Session {
       if (k) {
         if (k.charAt(0) === '|' && k.length > 2) this.clickToken(k);
         else if (!this.sysopKey(k)) core.input(k);
-      } else if (core.mode === 'name' && core.idleSeconds() > 2 && this.rt.clock.now() - this.lastSizeProbe > 1500) {
-        this.lastSizeProbe = this.rt.clock.now();
-        const s = probeSize(term, 400);
-        if (s) this.resize(s);
+      } else if (!core.panel && core.idleSeconds() > 2) {
+        // idle: alternate the two probes that need the input channel
+        const now = this.rt.clock.now();
+        if (now - this.lastLinkProbe > cfg.linkProbeIntervalS * 1000 && this.probeTurn++ % 2 === 0) this.probeLink();
+        else if (core.mode === 'name' && now - this.lastSizeProbe > 1500) {
+          this.lastSizeProbe = now;
+          const s = probeSize(term, 400);
+          if (s) this.resize(s);
+        }
       }
       core.tick();
       if (core.mode === 'success' && core.modeAge() * 1000 >= cfg.successHoldMs) core.finish(core.handoff || 'logon');
@@ -296,6 +363,7 @@ export function runSession(rt: Runtime, cfg: AppConfig, views: View[], hooks?: S
   const probed = probeSize(rt.term, 1500);
   if (probed) s.resize(probed);
   const key = s.artStage();
+  s.probeColor();
   s.select();
   const handoff = s.run(key);
   const res: SessionResult = { handoff: handoff, core: s.core, view: s.view, size: s.size, tier: s.tier, depth: s.depth };
