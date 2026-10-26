@@ -344,7 +344,7 @@ export class Session {
 
   private drawMelt(g: Grid): void {
     const art = this.artGrid as Grid, age = this.now() - this.meltAt;
-    if (age > MELT_SECONDS) { this.melting = false; this.artGrid = null; return; }
+    if (age > MELT_SECONDS) { this.melting = false; this.artGrid = null; this.core.wake(); return; }
     for (let x = 0; x < this.size.cols; x++) {
       const a = Math.max(0, age - (this.meltDelay[x] as number)), off = Math.floor(a * a * 70);
       for (let y = this.size.rows - 1; y >= 0; y--) {
@@ -416,6 +416,7 @@ export class Session {
     if (initialKey) core.input(initialKey);
     this.recedeArt();
     this.startMelt();
+    core.wake();
     this.writer.reset();
     this.draw();
     const interval = frameIntervalMs(this.tier);

@@ -1615,7 +1615,7 @@
   // build/core/login.js
   var DEFAULT_CORE_OPTIONS = {
     maxTries: 3,
-    nudgeSeconds: 8,
+    nudgeSeconds: 15,
     allowGuest: false,
     resetMinutes: 15,
     maxMissesPerIp: 12,
@@ -1641,6 +1641,7 @@
         this.panel = null;
         this.sel = 0;
         this.nudged = false;
+        this.touched = false;
         this.lastKeyAt = 0;
         this.handoff = null;
         this.acceptedPassword = "";
@@ -1661,7 +1662,7 @@
         var items = [
           { id: "signin", label: "Sign in", act: null },
           { id: "new", label: "New here", act: function() {
-            return _this.startSignup();
+            return _this.openPanel("join");
           } },
           { id: "stuck", label: "Can't get in", act: function() {
             return _this.openPanel("stuck");
@@ -1711,8 +1712,11 @@
       LoginCore2.prototype.idleSeconds = function() {
         return (this.now() - this.lastKeyAt) / 1e3;
       };
+      LoginCore2.prototype.wake = function() {
+        this.lastKeyAt = this.now();
+      };
       LoginCore2.prototype.tick = function() {
-        if (this.mode === "name" && !this.panel && !this.field && !this.nudged && this.idleSeconds() >= this.opts.nudgeSeconds) {
+        if (this.mode === "name" && !this.panel && !this.touched && !this.nudged && this.idleSeconds() >= this.opts.nudgeSeconds) {
           this.nudged = true;
           this.openPanel("nudge");
           this.emit("nudge");
@@ -1912,18 +1916,25 @@
         switch (id) {
           case "nudge":
             return {
-              title: "First time here?",
-              say: "First time here? I can help.",
-              body: ["Type your name and press Enter to sign in.", "New, or stuck? Pick one of these:"],
+              title: "Need a hand?",
+              say: "Need a hand?",
+              body: ["Have an account? Go back and type your name.", "Otherwise, pick one of these:"],
               items: [
-                this.it("I'm new here", function() {
-                  return _this.startSignup();
-                }),
-                this.it("What is this place?", this.go("about")),
+                this.it("Back to sign in", close),
                 this.it("I can't get in", this.go("stuck")),
+                this.it("What is this place?", this.go("about")),
                 this.it("Message the sysop, " + H, this.go("contact")),
-                this.it("Back to sign in", close)
+                this.it("I'm new here", this.go("join"))
               ]
+            };
+          case "join":
+            return {
+              title: "Make a new account?",
+              say: "Want to join?",
+              body: ["Signup leaves this screen. You pick a name and a", "password, then sign in with them from now on.", "Already have an account? Go back and sign in."],
+              items: [this.it("No, back to sign in", close), this.it("Yes, sign me up", function() {
+                return _this.startSignup();
+              })]
             };
           case "notfound": {
             var name = String(ctx || ""), sug_1 = this.suggest(name), items = [];
@@ -1935,9 +1946,7 @@
             items.push(this.it("Try a different name", close), this.it("I signed up with my email", function() {
               _this.closePanel();
               _this.say("type the email you signed up with", "info");
-            }), this.it("I'm new here", function() {
-              return _this.startSignup();
-            }), this.it("Message the sysop", this.go("contact", { name: name })));
+            }), this.it("I'm new here", this.go("join")), this.it("Message the sysop", this.go("contact", { name: name })));
             return {
               title: "No one by that name",
               say: '"' + name + '"? Not on my list.',
@@ -2128,9 +2137,7 @@
                 "Telnet  " + b.host + ", port " + b.telnetPort,
                 "Sysop   " + H
               ],
-              items: [this.it("Join now", function() {
-                return _this.startSignup();
-              }), this.it("I already have an account", close)]
+              items: [this.it("Join now", this.go("join")), this.it("I already have an account", close)]
             };
           case "bye":
             return {
@@ -2212,6 +2219,7 @@
       };
       LoginCore2.prototype.input = function(key) {
         this.lastKeyAt = this.now();
+        this.touched = true;
         if (this.mode === "success" || this.mode === "handoff")
           return;
         if (this.panel)
@@ -2223,6 +2231,7 @@
         if (this.panel || this.mode === "success" || this.mode === "handoff")
           return;
         this.lastKeyAt = this.now();
+        this.touched = true;
         this.sel = i;
         var item = this.bar()[i];
         if (item && item.act)
@@ -2234,6 +2243,7 @@
         if (!p)
           return;
         this.lastKeyAt = this.now();
+        this.touched = true;
         p.focus = i;
         if (i >= p.fields.length) {
           var item = p.items[i - p.fields.length];
@@ -2908,6 +2918,7 @@
         if (age > MELT_SECONDS) {
           this.melting = false;
           this.artGrid = null;
+          this.core.wake();
           return;
         }
         for (var x = 0; x < this.size.cols; x++) {
@@ -3008,6 +3019,7 @@
           core.input(initialKey);
         this.recedeArt();
         this.startMelt();
+        core.wake();
         this.writer.reset();
         this.draw();
         var interval = frameIntervalMs(this.tier);
@@ -3169,9 +3181,10 @@
       name: "first visit, not sure what to do",
       script: function(s) {
         s.q(300, " ");
-        s.q(9500, "ArrowDown");
+        s.q(2e4, "ArrowUp");
         s.q(500, "Enter");
-        s.q(2e3, "Enter");
+        s.q(1500, "ArrowDown");
+        s.q(400, "Enter");
       },
       expect: { handoff: "signup", loggedIn: null }
     },

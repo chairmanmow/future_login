@@ -43,7 +43,7 @@ export const SCENARIOS: Scenario[] = [
   },
   {
     name: 'first visit, not sure what to do',
-    script: (s) => { s.q(300, ' '); s.q(9500, 'ArrowDown'); s.q(500, 'Enter'); s.q(2000, 'Enter'); },
+    script: (s) => { s.q(300, ' '); s.q(20000, 'ArrowUp'); s.q(500, 'Enter'); s.q(1500, 'ArrowDown'); s.q(400, 'Enter'); },
     expect: { handoff: 'signup', loggedIn: null },
   },
   {

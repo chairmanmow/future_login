@@ -60,7 +60,7 @@ export interface CoreOptions {
 
 export const DEFAULT_CORE_OPTIONS: CoreOptions = {
   maxTries: 3,
-  nudgeSeconds: 8,
+  nudgeSeconds: 15,
   allowGuest: false,
   resetMinutes: 15,
   maxMissesPerIp: 12,
@@ -86,6 +86,8 @@ export class LoginCore {
   /** Bar selection: 0 = the input field, 1..n = bar items. */
   sel = 0;
   nudged = false;
+  /** Set by the first key, click or mouse action; the nudge is only for an untouched screen. */
+  touched = false;
   lastKeyAt = 0;
   handoff: Handoff | null = null;
   /** The password just accepted; the entry uses it for the real login. */
@@ -109,7 +111,7 @@ export class LoginCore {
   bar(): BarItem[] {
     const items: BarItem[] = [
       { id: 'signin', label: 'Sign in', act: null },
-      { id: 'new', label: 'New here', act: () => this.startSignup() },
+      { id: 'new', label: 'New here', act: () => this.openPanel('join') },
       { id: 'stuck', label: "Can't get in", act: () => this.openPanel('stuck') },
       { id: 'about', label: "What's this?", act: () => this.openPanel('about') },
     ];
@@ -137,9 +139,16 @@ export class LoginCore {
   /** Seconds since the last key. */
   idleSeconds(): number { return (this.now() - this.lastKeyAt) / 1000; }
 
-  /** Called by the loop every tick. */
+  /** The screen just became interactive (the art melted away): idle counts from here. */
+  wake(): void { this.lastKeyAt = this.now(); }
+
+  /**
+   * Called by the loop every tick. The help panel opens by itself only for a
+   * caller who has done nothing at all for nudgeSeconds: no key, no click, no
+   * name. Anything typed is a sign they know what they are doing.
+   */
   tick(): void {
-    if (this.mode === 'name' && !this.panel && !this.field && !this.nudged && this.idleSeconds() >= this.opts.nudgeSeconds) {
+    if (this.mode === 'name' && !this.panel && !this.touched && !this.nudged && this.idleSeconds() >= this.opts.nudgeSeconds) {
       this.nudged = true;
       this.openPanel('nudge');
       this.emit('nudge');
@@ -270,16 +279,20 @@ export class LoginCore {
     const close = (): void => this.closePanel();
     switch (id) {
       case 'nudge':
-        return { title: 'First time here?', say: 'First time here? I can help.',
-          body: ['Type your name and press Enter to sign in.', 'New, or stuck? Pick one of these:'],
-          items: [this.it("I'm new here", () => this.startSignup()), this.it('What is this place?', this.go('about')), this.it("I can't get in", this.go('stuck')),
-            this.it('Message the sysop, ' + H, this.go('contact')), this.it('Back to sign in', close)] };
+        return { title: 'Need a hand?', say: 'Need a hand?',
+          body: ['Have an account? Go back and type your name.', 'Otherwise, pick one of these:'],
+          items: [this.it('Back to sign in', close), this.it("I can't get in", this.go('stuck')), this.it('What is this place?', this.go('about')),
+            this.it('Message the sysop, ' + H, this.go('contact')), this.it("I'm new here", this.go('join'))] };
+      case 'join':
+        return { title: 'Make a new account?', say: 'Want to join?',
+          body: ['Signup leaves this screen. You pick a name and a', 'password, then sign in with them from now on.', 'Already have an account? Go back and sign in.'],
+          items: [this.it('No, back to sign in', close), this.it('Yes, sign me up', () => this.startSignup())] };
       case 'notfound': {
         const name = String(ctx || ''), sug = this.suggest(name), items: Item[] = [];
         if (sug) items.push(this.it('Yes, I am ' + sug.alias, () => { this.closePanel(); this.acceptAccount(sug, ''); }));
         items.push(this.it('Try a different name', close),
           this.it('I signed up with my email', () => { this.closePanel(); this.say('type the email you signed up with', 'info'); }),
-          this.it("I'm new here", () => this.startSignup()), this.it('Message the sysop', this.go('contact', { name: name })));
+          this.it("I'm new here", this.go('join')), this.it('Message the sysop', this.go('contact', { name: name })));
         return { title: 'No one by that name', say: '"' + name + '"? Not on my list.',
           body: ['There is no account called "' + name + '".', sug ? 'Did you mean ' + sug.alias + '?' : "Names aren't case-sensitive. Your email works too."], items: items };
       }
@@ -369,7 +382,7 @@ export class LoginCore {
           body: [b.name + ' is a bulletin board: message boards,', 'chat, games and files, all in this terminal.', '',
             'Joining is free and takes a couple of minutes.', 'You pick a name and a password. An email is', 'optional, but it is how you reset a lost password.', '',
             'Web     ' + b.webUrl, 'SSH     ssh -p ' + b.sshPort + ' ' + b.host, 'Telnet  ' + b.host + ', port ' + b.telnetPort, 'Sysop   ' + H],
-          items: [this.it('Join now', () => this.startSignup()), this.it('I already have an account', close)] };
+          items: [this.it('Join now', this.go('join')), this.it('I already have an account', close)] };
       case 'bye':
         return { title: 'Hang up?', say: 'Leaving already?', body: ['You can call back any time.'],
           items: [this.it('No, go back', close), this.it('Yes, hang up', () => this.finish('hangup'))] };
@@ -422,7 +435,7 @@ export class LoginCore {
 
   // ---- input --------------------------------------------------------------------------
   input(key: string): void {
-    this.lastKeyAt = this.now();
+    this.lastKeyAt = this.now(); this.touched = true;
     if (this.mode === 'success' || this.mode === 'handoff') return;
     if (this.panel) this.panelKey(key); else this.homeKey(key);
   }
@@ -430,7 +443,7 @@ export class LoginCore {
   /** A click on bar item i (0 = the field). */
   clickBar(i: number): void {
     if (this.panel || this.mode === 'success' || this.mode === 'handoff') return;
-    this.lastKeyAt = this.now();
+    this.lastKeyAt = this.now(); this.touched = true;
     this.sel = i;
     const item = this.bar()[i];
     if (item && item.act) item.act();
@@ -441,7 +454,7 @@ export class LoginCore {
   clickPanel(i: number): void {
     const p = this.panel;
     if (!p) return;
-    this.lastKeyAt = this.now();
+    this.lastKeyAt = this.now(); this.touched = true;
     p.focus = i;
     if (i >= p.fields.length) { const item = p.items[i - p.fields.length]; if (item) item.act(p); }
     this.dirty = true;

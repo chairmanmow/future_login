@@ -28,11 +28,11 @@ describe('screen sizes', () => {
 });
 
 describe('mouse', () => {
-  it('clicking the New here bar item starts signup', () => {
+  it('clicking the New here bar item asks, then starts signup', () => {
     const view = createViews()[0]!;
     const out = runScenario({ view, tier: 'full', depth: '16', scenario: {
       name: 'click', expect: { handoff: 'signup' },
-      script: (s) => { s.q(300, ' '); s.q(1500, '|m1|'); },
+      script: (s) => { s.q(300, ' '); s.q(1500, '|m1|'); s.q(400, 'ArrowDown'); s.q(300, 'Enter'); },
     } });
     expect(out.problems).toEqual([]);
     // hotspots were registered for the bar

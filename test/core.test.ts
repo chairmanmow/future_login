@@ -94,6 +94,32 @@ describe('core', () => {
     core.closePanel(); rt.clock.t += 3000; core.tick();
     expect(core.panel).toBeNull();
   });
+  it('never nudges a caller who has touched anything', () => {
+    const rt = createFakeRuntime();
+    const core = new LoginCore(rt, { nudgeSeconds: 2 });
+    core.input('n'); core.input('Backspace');
+    rt.clock.t += 60000; core.tick();
+    expect(core.panel).toBeNull();
+    const c2 = new LoginCore(rt, { nudgeSeconds: 2 });
+    c2.clickBar(0);
+    rt.clock.t += 60000; c2.tick();
+    expect(c2.panel).toBeNull();
+  });
+  it('the nudge opens on Back to sign in, and signup from it asks first', () => {
+    const rt = createFakeRuntime();
+    const core = new LoginCore(rt, { nudgeSeconds: 2 });
+    rt.clock.t += 3000; core.tick();
+    expect(core.panel?.items[0]?.label).toBe('Back to sign in');
+    core.input('Enter');
+    expect(core.panel).toBeNull();
+    core.clickBar(1); // New here
+    expect(core.panel?.id).toBe('join');
+    expect(core.handoff).toBeNull();
+    core.input('Enter'); // No, back
+    expect(core.panel).toBeNull();
+    core.clickBar(1); core.input('ArrowDown'); core.input('Enter');
+    expect(core.handoff).toBe('signup');
+  });
 });
 
 describe('selector', () => {

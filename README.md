@@ -18,8 +18,10 @@ calls look the same.
 - Help that does something: typo suggestions for a name, an email instead of
   a name, password hints that escalate into the help panel, a reset by a
   one-time emailed code, a plain "no email on file, message the sysop" path,
-  a sysop message form that needs no account, and a "First time here?" nudge
-  for a caller who sits at the prompt.
+  a sysop message form that needs no account, and a help panel that opens by
+  itself only for a caller who has touched nothing for a while.
+- Signup is one way out of this screen, so every route to it but a typed
+  `new` asks first.
 - `new` at the name prompt goes straight to signup, before any lookup.
 - Esc is always back. It never hangs up.
 - Mouse: every bar item, badge, panel choice and field is clickable.
