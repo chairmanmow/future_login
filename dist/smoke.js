@@ -1613,6 +1613,25 @@
   function u32(v) {
     return String.fromCharCode(v & 255, v >> 8 & 255, v >> 16 & 255, v >>> 24 & 255);
   }
+  function wavSeconds(data) {
+    if (data.length < 44 || data.substr(0, 4) !== "RIFF" || data.substr(8, 4) !== "WAVE")
+      return 0;
+    var u322 = function(at2) {
+      return (data.charCodeAt(at2) | data.charCodeAt(at2 + 1) << 8 | data.charCodeAt(at2 + 2) << 16) + data.charCodeAt(at2 + 3) * 16777216;
+    };
+    var byteRate = 0, dataBytes = 0;
+    for (var at = 12; at + 8 <= data.length; ) {
+      var id = data.substr(at, 4), size = u322(at + 4);
+      if (id === "fmt " && size >= 16)
+        byteRate = u322(at + 16);
+      if (id === "data") {
+        dataBytes = Math.min(size, data.length - at - 8);
+        break;
+      }
+      at += 8 + size + (size & 1);
+    }
+    return byteRate > 0 && dataBytes > 0 ? dataBytes / byteRate : 0;
+  }
   function wavHeader(dataBytes, rate) {
     return "RIFF" + u32(36 + dataBytes) + "WAVEfmt " + u32(16) + u16(1) + u16(1) + u32(rate) + u32(rate) + u16(1) + u16(8) + "data" + u32(dataBytes);
   }
@@ -1967,9 +1986,15 @@
   var Player = (
     /** @class */
     (function() {
-      function Player2(term, kind, muted, rng) {
+      function Player2(term, kind, muted, rng, now) {
+        if (now === void 0) {
+          now = function() {
+            return 0;
+          };
+        }
         this.term = term;
         this.rng = rng;
+        this.now = now;
         this.ambientKind = "none";
         this.ambientUploaded = {};
         this.cached = {};
@@ -1978,6 +2003,10 @@
         this.lastUpload = 0;
         this.loopWanted = false;
         this.pumpGapMs = 300;
+        this.loopFileSeconds = 0;
+        this.loopName = "";
+        this.loopSeconds = 0;
+        this.loopNextAt = 0;
         this.kind = kind;
         this.isMuted = muted;
         if (this.on())
@@ -2020,15 +2049,45 @@
           sent = true;
         }
         this.ready[f.role] = f.name;
-        if (f.role === "loop" && this.loopWanted && !this.isMuted)
-          this.startLoop();
+        if (f.role === "loop") {
+          this.loopFileSeconds = wavSeconds(f.data);
+          if (this.loopWanted && !this.isMuted)
+            this.startLoop();
+        }
         return sent;
       };
       Player2.prototype.pump = function(nowMs) {
+        this.keepLooping(nowMs);
         if (!this.queue.length || nowMs - this.lastUpload < this.pumpGapMs)
           return false;
         this.lastUpload = nowMs;
         return this.send(this.queue.shift());
+      };
+      Player2.prototype.keepLooping = function(nowMs) {
+        if (!this.loopName || this.isMuted || nowMs < this.loopNextAt)
+          return;
+        this.queueBed();
+        this.loopNextAt += this.loopSeconds * 1e3 * Player2.LOOP_AHEAD;
+      };
+      Player2.prototype.queueBed = function() {
+        this.term.write(apcLoad(AMBIENT_SLOT, this.loopName) + apcQueue(AMBIENT_CHANNEL, AMBIENT_SLOT));
+      };
+      Player2.prototype.beginBed = function(name, seconds, prefix) {
+        this.term.write(prefix + apcFlush(AMBIENT_CHANNEL));
+        this.loopName = name;
+        this.loopSeconds = seconds;
+        if (seconds <= 0) {
+          this.term.write(apcLoad(AMBIENT_SLOT, name) + apcQueue(AMBIENT_CHANNEL, AMBIENT_SLOT, true));
+          this.loopName = "";
+          return;
+        }
+        this.queueBed();
+        this.queueBed();
+        this.loopNextAt = this.now() + seconds * 1e3 * Player2.LOOP_AHEAD;
+      };
+      Player2.prototype.stopBed = function() {
+        this.loopName = "";
+        this.term.write(apcFlush(AMBIENT_CHANNEL));
       };
       Player2.prototype.hasFile = function(role) {
         return !!this.ready[role];
@@ -2040,9 +2099,10 @@
         this.isMuted = m;
         if (!this.supported())
           return;
-        if (m)
-          this.term.write(apcFlush(FX_CHANNEL) + apcFlush(AMBIENT_CHANNEL));
-        else if (this.ready["loop"] && this.loopWanted)
+        if (m) {
+          this.term.write(apcFlush(FX_CHANNEL));
+          this.stopBed();
+        } else if (this.ready["loop"] && this.loopWanted)
           this.startLoop();
         else if (this.ambientKind !== "none")
           this.startAmbient(this.ambientKind);
@@ -2084,7 +2144,7 @@
         if (!this.supported())
           return false;
         if (kind === "none") {
-          this.term.write(apcFlush(AMBIENT_CHANNEL));
+          this.stopBed();
           return false;
         }
         if (this.isMuted)
@@ -2104,26 +2164,28 @@
         return false;
       };
       Player2.prototype.startLoop = function() {
-        this.term.write(apcFlush(AMBIENT_CHANNEL) + apcLoad(AMBIENT_SLOT, this.ready["loop"]) + apcQueue(AMBIENT_CHANNEL, AMBIENT_SLOT, true));
+        this.beginBed(this.ready["loop"], this.loopFileSeconds, "");
       };
       Player2.prototype.startAmbient = function(kind) {
         var name = "fl-bed-" + kind + ".wav";
-        var s = apcFlush(AMBIENT_CHANNEL), sent = false;
+        var s = "", sent = false;
         if (!this.ambientUploaded[kind] && !this.cached[name]) {
-          s += apcStore(name, base64(ambientWav(kind, 4, this.rng)));
+          s += apcStore(name, base64(ambientWav(kind, Player2.AMBIENT_SECONDS, this.rng)));
           this.ambientUploaded[kind] = true;
           sent = true;
         }
-        s += apcLoad(AMBIENT_SLOT, name) + apcQueue(AMBIENT_CHANNEL, AMBIENT_SLOT, true);
-        this.term.write(s);
+        this.beginBed(name, Player2.AMBIENT_SECONDS, s);
         return sent;
       };
       Player2.prototype.stop = function() {
         if (!this.supported())
           return;
         this.queue = [];
-        this.term.write(apcFlush(FX_CHANNEL) + apcFlush(AMBIENT_CHANNEL));
+        this.term.write(apcFlush(FX_CHANNEL));
+        this.stopBed();
       };
+      Player2.LOOP_AHEAD = 0.9;
+      Player2.AMBIENT_SECONDS = 4;
       return Player2;
     })()
   );
@@ -3240,7 +3302,7 @@
           var st = this.rt.store.ip(this.rt.client.ip);
           this.player = new Player(this.rt.term, kind, !!st.muted, function() {
             return _this.rt.rng.next();
-          });
+          }, this.clockNow);
           this.rt.log.info("audio " + kind);
           if (kind === "none")
             return;

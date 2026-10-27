@@ -49,6 +49,20 @@ function u16(v: number): string { return String.fromCharCode(v & 255, (v >> 8) &
 function u32(v: number): string { return String.fromCharCode(v & 255, (v >> 8) & 255, (v >> 16) & 255, (v >>> 24) & 255); }
 
 /** RIFF header for 8-bit unsigned mono PCM. */
+/** Seconds of audio in a WAV, from its fmt and data chunks; 0 when it cannot be read. */
+export function wavSeconds(data: string): number {
+  if (data.length < 44 || data.substr(0, 4) !== 'RIFF' || data.substr(8, 4) !== 'WAVE') return 0;
+  const u32 = (at: number): number => (data.charCodeAt(at) | (data.charCodeAt(at + 1) << 8) | (data.charCodeAt(at + 2) << 16)) + data.charCodeAt(at + 3) * 16777216;
+  let byteRate = 0, dataBytes = 0;
+  for (let at = 12; at + 8 <= data.length;) {
+    const id = data.substr(at, 4), size = u32(at + 4);
+    if (id === 'fmt ' && size >= 16) byteRate = u32(at + 16);
+    if (id === 'data') { dataBytes = Math.min(size, data.length - at - 8); break; }
+    at += 8 + size + (size & 1);
+  }
+  return byteRate > 0 && dataBytes > 0 ? dataBytes / byteRate : 0;
+}
+
 export function wavHeader(dataBytes: number, rate: number): string {
   return 'RIFF' + u32(36 + dataBytes) + 'WAVE' + 'fmt ' + u32(16) + u16(1) + u16(1) + u32(rate) + u32(rate) + u16(1) + u16(8) + 'data' + u32(dataBytes);
 }

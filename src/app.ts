@@ -129,7 +129,7 @@ export class Session {
     try {
       const kind = detectSink(this.rt.term, this.clockNow);
       const st = this.rt.store.ip(this.rt.client.ip);
-      this.player = new Player(this.rt.term, kind, !!st.muted, () => this.rt.rng.next());
+      this.player = new Player(this.rt.term, kind, !!st.muted, () => this.rt.rng.next(), this.clockNow);
       this.rt.log.info('audio ' + kind);
       if (kind === 'none') return;
       // what the terminal still holds from an earlier call; files it has are not sent again

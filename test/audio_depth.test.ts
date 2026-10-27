@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { wavHeader, base64, tonesWire, ambientWav, silentWav, apcQueue, AMBIENT_KINDS } from '../src/audio/apc';
+import { wavHeader, wavSeconds, base64, tonesWire, ambientWav, silentWav, apcQueue, AMBIENT_KINDS } from '../src/audio/apc';
+
+/** One copy of the bed appended to the ambient channel, without the loop flag. */
+const QUEUE_BED = 'A;Queue;C=3;S=3\x1b\\';
+function count(s: string, sub: string): number { let n = 0, at = 0; for (;;) { at = s.indexOf(sub, at); if (at < 0) return n; n++; at += sub.length; } }
 import { detectSink, Player, parseCacheList, readCacheList, filesFor, SoundFile } from '../src/audio/player';
 import { fxWav, FX_KINDS } from '../src/audio/fx';
 import { probe3d, depthTableWire, may3dbbs, supportsTextLayers } from '../src/probe/depth3d';
@@ -68,7 +72,8 @@ describe('sink detection', () => {
     expect(rt.term.text()).not.toContain('Synth');
     rt.term.out.length = 0;
     p.setMuted(false);
-    expect(rt.term.text()).toContain('A;Queue;C=3;S=3;L');
+    expect(rt.term.text()).toContain(QUEUE_BED);
+    expect(rt.term.text()).not.toContain(';L\x1b');
     expect(rt.term.text()).not.toContain('C;S;fl-bed-rain');   // uploaded once
   });
 });
@@ -141,7 +146,8 @@ describe('sound files', () => {
     p.pump(rt.clock.now()); p.pump(rt.clock.now());
     expect(rt.term.text()).toContain('C;S;fl-v-loop.wav');
     expect(rt.term.text()).toContain('A;Load;S=3;fl-v-loop.wav');   // the bed starts when its file lands
-    expect(rt.term.text()).toContain('A;Queue;C=3;S=3;L');
+    expect(rt.term.text()).toContain(QUEUE_BED);
+    expect(rt.term.text()).not.toContain(';L\x1b');
     rt.clock.t += 1000; p.pump(rt.clock.now());
     expect(rt.term.text()).not.toContain('C;S;fl-v-key.wav');       // cached with the same md5
     expect(p.hasFile('key')).toBe(true);
@@ -156,6 +162,44 @@ describe('sound files', () => {
     expect(rt.term.text()).toContain('A;Load;S=4;fl-v-intro.wav');
     expect(rt.term.text()).not.toContain('fl-fx-modem');
   });
+  it('keeps the bed going by queueing the next copy ahead of the end, on any sink', () => {
+    const rt = createFakeRuntime();
+    const p = new Player(rt.term, 'apc', false, () => 0.5, () => rt.clock.now());
+    const two = wavHeader(22050, 11025) + Array(22051).join('\x80');   // a 2 s clip
+    expect(wavSeconds(two)).toBeCloseTo(2, 5);
+    p.prepare([{ role: 'loop', name: 'fl-v-loop.wav', data: two, md5: '0123456789abcdef0123456789abcdef' }], 'full');
+    p.ambient('hum');
+    expect(p.pump(rt.clock.now())).toBe(true);              // the loop file goes up and the bed starts
+    const text = () => rt.term.text();
+    expect(count(text(), QUEUE_BED)).toBe(2);               // one playing, one ahead
+    expect(text()).not.toContain(';L\x1b');
+    rt.clock.t += 1000; expect(p.pump(rt.clock.now())).toBe(false);
+    expect(count(text(), QUEUE_BED)).toBe(2);
+    rt.clock.t += 1000; expect(p.pump(rt.clock.now())).toBe(false);   // 2 s in: the next copy, not an upload
+    expect(count(text(), QUEUE_BED)).toBe(3);
+    rt.clock.t += 1800; p.pump(rt.clock.now());
+    expect(count(text(), QUEUE_BED)).toBe(4);
+    expect(count(text(), 'A;Load;S=3;fl-v-loop.wav')).toBe(4);
+    p.setMuted(true);
+    rt.clock.t += 5000; p.pump(rt.clock.now());
+    expect(count(text(), QUEUE_BED)).toBe(4);               // muted: nothing appended
+    p.setMuted(false);
+    expect(count(text(), QUEUE_BED)).toBe(6);               // restarted: two copies again
+    p.stop();
+    rt.clock.t += 5000; p.pump(rt.clock.now());
+    expect(count(text(), QUEUE_BED)).toBe(6);
+  });
+  it('a synthesized bed is kept going the same way', () => {
+    const rt = createFakeRuntime();
+    const p = new Player(rt.term, 'syncterm', false, () => 0.5, () => rt.clock.now());
+    p.ambient('rain');
+    expect(count(rt.term.text(), QUEUE_BED)).toBe(2);
+    rt.clock.t += Player.AMBIENT_SECONDS * 1000; p.pump(rt.clock.now());
+    expect(count(rt.term.text(), QUEUE_BED)).toBe(3);
+    p.ambient('none');
+    rt.clock.t += 10000; p.pump(rt.clock.now());
+    expect(count(rt.term.text(), QUEUE_BED)).toBe(3);
+  });
   it('with no files the startup effect is synthesized and the bed too', () => {
     const rt = createFakeRuntime();
     const p = new Player(rt.term, 'syncterm', false, () => 0.5);
@@ -165,7 +209,8 @@ describe('sound files', () => {
     expect(rt.term.text()).toContain('A;Load;S=4;fl-fx-modem.wav');
     p.ambient('hum');
     expect(rt.term.text()).toContain('C;S;fl-bed-hum.wav');
-    expect(rt.term.text()).toContain('A;Queue;C=3;S=3;L');
+    expect(rt.term.text()).toContain(QUEUE_BED);
+    expect(rt.term.text()).not.toContain(';L\x1b');
   });
 });
 

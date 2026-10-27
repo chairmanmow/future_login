@@ -9,11 +9,17 @@
  * cache, skipping what a returning caller's terminal still holds (the C;L
  * listing carries an MD5 per file), one file per pump so the uploads never
  * swamp the link. A view with no file gets the synthesized fallback.
+ *
+ * The bed is never queued with the protocol's loop flag: one sink in use
+ * plays a queued clip once and ignores the flag, and on the other a looping
+ * clip would play forever ahead of anything queued behind it. Instead the
+ * cached clip is queued twice to start and one more copy is appended just
+ * before the playing one ends, which both sinks play gapless from their FIFO.
  */
 import { TerminalIo, SoundSource, Tier } from '../runtime/types';
 import { Now } from '../probe/size';
 import {
-  apcFeatureQuery, apcStore, apcLoad, apcQueue, apcFlush, apcVolume, apcUpdate, apcCacheList, tonesWire, silentWav, ambientWav, base64,
+  apcFeatureQuery, apcStore, apcLoad, apcQueue, apcFlush, apcVolume, apcUpdate, apcCacheList, tonesWire, silentWav, ambientWav, base64, wavSeconds,
   Tone, AmbientKind, FX_CHANNEL, AMBIENT_CHANNEL, AMBIENT_SLOT, PROBE_SLOT, FILE_SLOT,
 } from './apc';
 import { fxWav, FxKind } from './fx';
@@ -108,8 +114,18 @@ export class Player {
   private lastUpload = 0;
   private loopWanted = false;
   private pumpGapMs = 300;
+  /** Seconds in the view's loop file, read from its header; 0 = unknown. */
+  private loopFileSeconds = 0;
+  /** The bed being kept going: its cached name, length and when the next copy is due. */
+  private loopName = '';
+  private loopSeconds = 0;
+  private loopNextAt = 0;
+  /** Queue the next copy this far into the playing one, so the door's clock running slow never leaves a gap. */
+  private static LOOP_AHEAD = 0.9;
+  /** Length of a synthesized bed. */
+  static AMBIENT_SECONDS = 4;
 
-  constructor(private term: TerminalIo, kind: SinkKind, muted: boolean, private rng: () => number) {
+  constructor(private term: TerminalIo, kind: SinkKind, muted: boolean, private rng: () => number, private now: () => number = () => 0) {
     this.kind = kind;
     this.isMuted = muted;
     if (this.on()) this.term.write(apcVolume(FX_CHANNEL, 60) + apcVolume(AMBIENT_CHANNEL, 25));
@@ -142,7 +158,7 @@ export class Player {
     let sent = false;
     if (this.cached[f.name] !== f.md5) { this.term.write(apcStore(f.name, base64(f.data))); this.cached[f.name] = f.md5; sent = true; }
     this.ready[f.role] = f.name;
-    if (f.role === 'loop' && this.loopWanted && !this.isMuted) this.startLoop();
+    if (f.role === 'loop') { this.loopFileSeconds = wavSeconds(f.data); if (this.loopWanted && !this.isMuted) this.startLoop(); }
     return sent;
   }
 
@@ -151,9 +167,41 @@ export class Player {
    * when bytes went out, so the caller can keep its link timing clear of them.
    */
   pump(nowMs: number): boolean {
+    this.keepLooping(nowMs);
     if (!this.queue.length || nowMs - this.lastUpload < this.pumpGapMs) return false;
     this.lastUpload = nowMs;
     return this.send(this.queue.shift() as SoundFile);
+  }
+
+  /** Append the next copy of the bed once the playing one is nearly done. A few bytes, never counted as an upload. */
+  private keepLooping(nowMs: number): void {
+    if (!this.loopName || this.isMuted || nowMs < this.loopNextAt) return;
+    this.queueBed();
+    this.loopNextAt += this.loopSeconds * 1000 * Player.LOOP_AHEAD;
+  }
+
+  private queueBed(): void {
+    this.term.write(apcLoad(AMBIENT_SLOT, this.loopName) + apcQueue(AMBIENT_CHANNEL, AMBIENT_SLOT));
+  }
+
+  /** Start a bed from the terminal's cache: two copies now, one more each time the playing one nears its end. */
+  private beginBed(name: string, seconds: number, prefix: string): void {
+    this.term.write(prefix + apcFlush(AMBIENT_CHANNEL));
+    this.loopName = name;
+    this.loopSeconds = seconds;
+    if (seconds <= 0) {
+      // length unknown (not a WAV): the loop flag is the only option left
+      this.term.write(apcLoad(AMBIENT_SLOT, name) + apcQueue(AMBIENT_CHANNEL, AMBIENT_SLOT, true));
+      this.loopName = '';
+      return;
+    }
+    this.queueBed(); this.queueBed();
+    this.loopNextAt = this.now() + seconds * 1000 * Player.LOOP_AHEAD;
+  }
+
+  private stopBed(): void {
+    this.loopName = '';
+    this.term.write(apcFlush(AMBIENT_CHANNEL));
   }
 
   /** True when a file backs this role for the current view. */
@@ -166,7 +214,7 @@ export class Player {
   setMuted(m: boolean): void {
     this.isMuted = m;
     if (!this.supported()) return;
-    if (m) this.term.write(apcFlush(FX_CHANNEL) + apcFlush(AMBIENT_CHANNEL));
+    if (m) { this.term.write(apcFlush(FX_CHANNEL)); this.stopBed(); }
     else if (this.ready['loop'] && this.loopWanted) this.startLoop();
     else if (this.ambientKind !== 'none') this.startAmbient(this.ambientKind);
   }
@@ -198,7 +246,7 @@ export class Player {
     this.ambientKind = kind;
     this.loopWanted = kind !== 'none';
     if (!this.supported()) return false;
-    if (kind === 'none') { this.term.write(apcFlush(AMBIENT_CHANNEL)); return false; }
+    if (kind === 'none') { this.stopBed(); return false; }
     if (this.isMuted) return false;
     if (this.ready['loop']) { this.startLoop(); return false; }
     if (this.queuedRole('loop')) return false;
@@ -211,15 +259,14 @@ export class Player {
   }
 
   private startLoop(): void {
-    this.term.write(apcFlush(AMBIENT_CHANNEL) + apcLoad(AMBIENT_SLOT, this.ready['loop'] as string) + apcQueue(AMBIENT_CHANNEL, AMBIENT_SLOT, true));
+    this.beginBed(this.ready['loop'] as string, this.loopFileSeconds, '');
   }
 
   private startAmbient(kind: AmbientKind): boolean {
     const name = 'fl-bed-' + kind + '.wav';
-    let s = apcFlush(AMBIENT_CHANNEL), sent = false;
-    if (!this.ambientUploaded[kind] && !this.cached[name]) { s += apcStore(name, base64(ambientWav(kind, 4, this.rng))); this.ambientUploaded[kind] = true; sent = true; }
-    s += apcLoad(AMBIENT_SLOT, name) + apcQueue(AMBIENT_CHANNEL, AMBIENT_SLOT, true);
-    this.term.write(s);
+    let s = '', sent = false;
+    if (!this.ambientUploaded[kind] && !this.cached[name]) { s += apcStore(name, base64(ambientWav(kind, Player.AMBIENT_SECONDS, this.rng))); this.ambientUploaded[kind] = true; sent = true; }
+    this.beginBed(name, Player.AMBIENT_SECONDS, s);
     return sent;
   }
 
@@ -227,6 +274,7 @@ export class Player {
   stop(): void {
     if (!this.supported()) return;
     this.queue = [];
-    this.term.write(apcFlush(FX_CHANNEL) + apcFlush(AMBIENT_CHANNEL));
+    this.term.write(apcFlush(FX_CHANNEL));
+    this.stopBed();
   }
 }
