@@ -117,6 +117,5 @@ export class PlatformView extends ComposedView {
     if (succ >= 0) s.text(15, 20, 'ticket issued', rgb(120, 255, 120), face);
     if (core.msg) s.text(4, 21, core.msg.substr(0, 42), msgColor(core), face);
     s.fill(52, 20, 24, 1, UPPER, rgb(120, 90, 50), null); s.fill(52, 21, 24, 1, FULL, rgb(120, 90, 50)); s.put(53, 22, FULL, rgb(80, 60, 40)); s.put(74, 22, FULL, rgb(80, 60, 40));
-    s.text(56, 19, 'please stand behind', rgb(130, 130, 140), null);
   }
 }

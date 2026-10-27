@@ -27,7 +27,7 @@ UA = 'Mozilla/5.0 (X11; Linux x86_64) future-login sound fetch (sysop tool)'
 # role: (queries tried in order, min seconds, max seconds, output seconds, sample rate, title words to avoid)
 WANT = {
     'classic':    {'intro': (('modem handshake', 'modem', 'dial up'), 4, 60, 6.0, 16000, ('generative', 'synth', 'loop', 'music')),
-                   'loop':  (('crt monitor hum', 'crt hum', 'monitor whine'), 3, 120, 10.0, 11025, ('music', 'song', 'vocal'))},
+                   'loop':  (('crt monitor hum', 'crt hum', 'monitor whine'), 3, 120, 8.0, 22050, ('music', 'song', 'vocal'))},
     'coldstart':  {'intro': (('computer boot', 'pc startup', 'power on computer'), 1.5, 30, 5.0, 16000, ('music', 'song', 'windows', 'mac', 'voice'))},
     'doorman':    {'intro': (('doorbell', 'door bell ding dong', 'doorbell ring'), 0.5, 12, 4.0, 16000, ('music', 'song'))},
     'departures': {'intro': (('split flap', 'flip board', 'solari'), 1, 30, 4.0, 16000, ('music',)),
@@ -59,6 +59,8 @@ PICK = {
     ('departures', 'intro'): 244583,   # A320 tritone chime by nachosose: the boarding chime
     ('stack', 'intro'): 500246,        # Server Startup by Janosch-JR
     ('stack', 'loop'): 429188,         # Electrical server room by OSFX
+    ('switchboard', 'intro'): 610190,  # Phone: Rotary Dial by BennettFilmTeacher (the search's top hit was an intercept message)
+    ('classic', 'loop'): 693863,       # CRT TV Whine by Fission9: the light whine of a monitor, not a transformer buzz
 }
 
 LOOP_X = 1.5   # seconds of the tail crossfaded into the head so a loop has no seam

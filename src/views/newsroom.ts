@@ -13,7 +13,7 @@ import { FULL, UPPER, LOWER, SHADE_L, SHADE_M, SQUARE, BULLET } from '../render/
 
 const PAPER_X = 6, PAPER_Y = 1, PAPER_W = 56, PAPER_H = 16;
 const PAPER = rgb(236, 226, 200), INK = rgb(44, 42, 52), FAINT = rgb(120, 112, 100), STEEL = rgb(90, 92, 100), RED = rgb(170, 40, 40);
-const CPS = 28;
+const CPS = 80;
 
 export class NewsroomView extends ComposedView {
   id = 'newsroom';
@@ -67,8 +67,8 @@ export class NewsroomView extends ComposedView {
   protected override drawScene(s: Grid, t: number, ctx: ViewContext): void {
     const core = ctx.core, full = this.full(), still = this.still(), succ = this.successAge(), now = ctx.rt.clock.now();
     const nameMode = core.mode !== 'password' && core.mode !== 'success';
-    // what the wire has printed so far
-    let budget = still ? 100000 : Math.floor((now - this.startedAt) / 1000 * CPS);
+    // what the wire has printed so far; a caller who starts typing gets the prompt at once
+    let budget = still || core.field.length || core.mode !== 'name' || core.touched ? 1000000 : Math.floor((now - this.startedAt) / 1000 * CPS);
     const lines: { text: string; col: number }[] = [];
     let done = true;
     for (let i = 0; i < this.preamble.length; i++) {

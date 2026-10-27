@@ -6675,7 +6675,6 @@
         s.fill(52, 21, 24, 1, FULL, rgb(120, 90, 50));
         s.put(53, 22, FULL, rgb(80, 60, 40));
         s.put(74, 22, FULL, rgb(80, 60, 40));
-        s.text(56, 19, "please stand behind", rgb(130, 130, 140), null);
       };
       return PlatformView2;
     })(ComposedView)
@@ -7122,7 +7121,7 @@
   var FAINT = rgb(120, 112, 100);
   var STEEL = rgb(90, 92, 100);
   var RED2 = rgb(170, 40, 40);
-  var CPS = 28;
+  var CPS = 80;
   var NewsroomView = (
     /** @class */
     (function(_super) {
@@ -7186,7 +7185,7 @@
       NewsroomView2.prototype.drawScene = function(s, t, ctx) {
         var core = ctx.core, full = this.full(), still = this.still(), succ = this.successAge(), now = ctx.rt.clock.now();
         var nameMode = core.mode !== "password" && core.mode !== "success";
-        var budget = still ? 1e5 : Math.floor((now - this.startedAt) / 1e3 * CPS);
+        var budget = still || core.field.length || core.mode !== "name" || core.touched ? 1e6 : Math.floor((now - this.startedAt) / 1e3 * CPS);
         var lines = [];
         var done = true;
         for (var i = 0; i < this.preamble.length; i++) {
