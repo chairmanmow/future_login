@@ -138,37 +138,37 @@ export class Player {
   /** What the terminal already holds, from a C;L reply. */
   setCache(listing: string): void { this.cached = parseCacheList(listing); }
 
-  /** Stage a view's files: the intro goes up now, the rest one per pump. Returns true when bytes went out. */
-  prepare(files: SoundFile[], tier: Tier): boolean {
+  /** Stage a view's files: the intro goes up now, the rest one per pump. Returns the bytes that went out. */
+  prepare(files: SoundFile[], tier: Tier): number {
     this.ready = {};
     this.queue = [];
     this.loopWanted = false;
     this.pumpGapMs = tier === 'full' ? 300 : 700;
-    if (!this.supported()) return false;
-    let sent = false;
+    if (!this.supported()) return 0;
+    let sent = 0;
     for (let i = 0; i < files.length; i++) {
       const f = files[i] as SoundFile;
-      if (f.role === 'intro') sent = this.send(f) || sent; else this.queue.push(f);
+      if (f.role === 'intro') sent += this.send(f); else this.queue.push(f);
     }
     return sent;
   }
 
-  /** True when the file's bytes were written (not already in the terminal's cache). */
-  private send(f: SoundFile): boolean {
-    let sent = false;
-    if (this.cached[f.name] !== f.md5) { this.term.write(apcStore(f.name, base64(f.data))); this.cached[f.name] = f.md5; sent = true; }
+  /** The bytes written for the file: none when the terminal's cache already holds it. */
+  private send(f: SoundFile): number {
+    let sent = 0;
+    if (this.cached[f.name] !== f.md5) { const w = apcStore(f.name, base64(f.data)); this.term.write(w); this.cached[f.name] = f.md5; sent = w.length; }
     this.ready[f.role] = f.name;
     if (f.role === 'loop') { this.loopFileSeconds = wavSeconds(f.data); if (this.loopWanted && !this.isMuted) this.startLoop(); }
     return sent;
   }
 
   /**
-   * Called every loop tick: drip one queued upload at a time. Returns true
-   * when bytes went out, so the caller can keep its link timing clear of them.
+   * Called every loop tick: drip one queued upload at a time. Returns the
+   * bytes that went out, so the caller can keep its link timing clear of them.
    */
-  pump(nowMs: number): boolean {
+  pump(nowMs: number): number {
     this.keepLooping(nowMs);
-    if (!this.queue.length || nowMs - this.lastUpload < this.pumpGapMs) return false;
+    if (!this.queue.length || nowMs - this.lastUpload < this.pumpGapMs) return 0;
     this.lastUpload = nowMs;
     return this.send(this.queue.shift() as SoundFile);
   }
@@ -219,16 +219,16 @@ export class Player {
     else if (this.ambientKind !== 'none') this.startAmbient(this.ambientKind);
   }
 
-  /** The view's startup effect: its file, else the synthesized sketch. Returns true when a clip was uploaded. */
-  intro(fallback: FxKind | undefined): boolean {
-    if (!this.on()) return false;
+  /** The view's startup effect: its file, else the synthesized sketch. Returns the bytes uploaded for it. */
+  intro(fallback: FxKind | undefined): number {
+    if (!this.on()) return 0;
     const name = this.ready['intro'];
-    if (name) { this.playFile(name); return false; }
-    if (!fallback) return false;
+    if (name) { this.playFile(name); return 0; }
+    if (!fallback) return 0;
     // any earlier rendering of the sketch the terminal still holds will do
     const fx = 'fl-fx-' + fallback + '.wav';
-    let sent = false;
-    if (!this.cached[fx]) { this.term.write(apcStore(fx, base64(fxWav(fallback, this.rng)))); this.cached[fx] = 'synth'; sent = true; }
+    let sent = 0;
+    if (!this.cached[fx]) { const w = apcStore(fx, base64(fxWav(fallback, this.rng))); this.term.write(w); this.cached[fx] = 'synth'; sent = w.length; }
     this.playFile(fx);
     return sent;
   }
@@ -241,15 +241,15 @@ export class Player {
     if (tones && tones.length) this.term.write(tonesWire(tones));
   }
 
-  /** Loop the view's bed: its loop file once it has landed, else the synthesized bed; 'none' stops it. Returns true when a clip was uploaded. */
-  ambient(kind: AmbientKind): boolean {
+  /** Loop the view's bed: its loop file once it has landed, else the synthesized bed; 'none' stops it. Returns the bytes uploaded for it. */
+  ambient(kind: AmbientKind): number {
     this.ambientKind = kind;
     this.loopWanted = kind !== 'none';
-    if (!this.supported()) return false;
-    if (kind === 'none') { this.stopBed(); return false; }
-    if (this.isMuted) return false;
-    if (this.ready['loop']) { this.startLoop(); return false; }
-    if (this.queuedRole('loop')) return false;
+    if (!this.supported()) return 0;
+    if (kind === 'none') { this.stopBed(); return 0; }
+    if (this.isMuted) return 0;
+    if (this.ready['loop']) { this.startLoop(); return 0; }
+    if (this.queuedRole('loop')) return 0;
     return this.startAmbient(kind);
   }
 
@@ -262,12 +262,12 @@ export class Player {
     this.beginBed(this.ready['loop'] as string, this.loopFileSeconds, '');
   }
 
-  private startAmbient(kind: AmbientKind): boolean {
+  private startAmbient(kind: AmbientKind): number {
     const name = 'fl-bed-' + kind + '.wav';
-    let s = '', sent = false;
-    if (!this.ambientUploaded[kind] && !this.cached[name]) { s += apcStore(name, base64(ambientWav(kind, Player.AMBIENT_SECONDS, this.rng))); this.ambientUploaded[kind] = true; sent = true; }
+    let s = '';
+    if (!this.ambientUploaded[kind] && !this.cached[name]) { s += apcStore(name, base64(ambientWav(kind, Player.AMBIENT_SECONDS, this.rng))); this.ambientUploaded[kind] = true; }
     this.beginBed(name, Player.AMBIENT_SECONDS, s);
-    return sent;
+    return s.length;
   }
 
   /** Silence everything; called before the handoff. */

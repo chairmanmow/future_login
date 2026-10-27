@@ -48,12 +48,22 @@ describe('link re-probe', () => {
     expect(out.problems).toEqual([]);
     expect(out.rt.link.trips).toBeGreaterThan(0);
   });
-  it('a slow round trip lands on the lite tier; an unanswered one on static', () => {
+  it('one slow round trip is a spike and changes nothing', () => {
     const view = createViews()[0]!;
-    // 400 ms behind on the full tier; fine once the lite tier eases the link
+    const spike = runScenario({ view, tier: 'full', depth: '16', scenario: SCENARIOS[2]!, cfg: { tier: null, linkProbeIntervalS: 1 }, setup: (rt) => {
+      const link = rt.link;
+      link.roundTrip = () => { link.trips++; return link.trips === 1 ? 2000 : 30; };
+    } });
+    expect(spike.problems).toEqual([]);
+    expect(spike.res.tier).toBe('full');
+    expect(spike.rt.link.trips).toBeGreaterThan(2);
+  });
+  it('two slow round trips land on the lite tier; two unanswered ones on static', () => {
+    const view = createViews()[0]!;
+    // 400 ms behind on the full tier, twice; fine once the lite tier eases the link
     const slow = runScenario({ view, tier: 'full', depth: '16', scenario: SCENARIOS[2]!, cfg: { tier: null, linkProbeIntervalS: 1 }, setup: (rt) => {
       const link = rt.link;
-      link.roundTrip = () => { link.trips++; return link.trips === 1 ? 400 : 30; };
+      link.roundTrip = () => { link.trips++; return link.trips <= 2 ? 400 : 30; };
     } });
     expect(slow.problems).toEqual([]);
     expect(slow.res.tier).toBe('lite');

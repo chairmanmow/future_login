@@ -169,13 +169,13 @@ describe('sound files', () => {
     expect(wavSeconds(two)).toBeCloseTo(2, 5);
     p.prepare([{ role: 'loop', name: 'fl-v-loop.wav', data: two, md5: '0123456789abcdef0123456789abcdef' }], 'full');
     p.ambient('hum');
-    expect(p.pump(rt.clock.now())).toBe(true);              // the loop file goes up and the bed starts
+    expect(p.pump(rt.clock.now())).toBeGreaterThan(0);      // the loop file goes up and the bed starts
     const text = () => rt.term.text();
     expect(count(text(), QUEUE_BED)).toBe(2);               // one playing, one ahead
     expect(text()).not.toContain(';L\x1b');
-    rt.clock.t += 1000; expect(p.pump(rt.clock.now())).toBe(false);
+    rt.clock.t += 1000; expect(p.pump(rt.clock.now())).toBe(0);
     expect(count(text(), QUEUE_BED)).toBe(2);
-    rt.clock.t += 1000; expect(p.pump(rt.clock.now())).toBe(false);   // 2 s in: the next copy, not an upload
+    rt.clock.t += 1000; expect(p.pump(rt.clock.now())).toBe(0);       // 2 s in: the next copy, not an upload
     expect(count(text(), QUEUE_BED)).toBe(3);
     rt.clock.t += 1800; p.pump(rt.clock.now());
     expect(count(text(), QUEUE_BED)).toBe(4);
@@ -273,22 +273,28 @@ describe('a fully capable terminal', () => {
 
 describe('sound in the session', () => {
   const SINK = { query: 'Q;libsndfile', reply: '\x1b[=7;100;1n' };
-  it('the link probe never times a round trip right behind an audio upload', () => {
+  it('the link probe waits for a clip upload or a big frame to drain before timing a round trip', () => {
     const view = createViews()[0]!;
-    const uploads: number[] = [], trips: number[] = [];
-    const out = runScenario({ view, tier: 'full', depth: '16', scenario: SCENARIOS[2]!, cfg: { tier: null, linkProbeIntervalS: 1 }, setup: (rt) => {
+    const writes: { at: number; bytes: number }[] = [], trips: number[] = [];
+    const out = runScenario({ view, tier: 'full', depth: 'true', scenario: SCENARIOS[2]!, cfg: { tier: null, linkProbeIntervalS: 1 }, setup: (rt) => {
       rt.term.replies.push(SINK);
       const w = rt.term.write.bind(rt.term);
-      rt.term.write = (s: string) => { if (s.indexOf('C;S;') >= 0) uploads.push(rt.clock.now()); w(s); };
+      rt.term.write = (s: string) => { writes.push({ at: rt.clock.now(), bytes: s.length }); w(s); };
       const link = rt.link;
       link.roundTrip = () => { link.trips++; trips.push(rt.clock.now()); return 30; };
     } });
     expect(out.problems).toEqual([]);
-    expect(uploads.length).toBeGreaterThan(0);
+    expect(writes.filter((x) => x.bytes > 20000).length).toBeGreaterThan(0);   // a clip went up
     expect(trips.length).toBeGreaterThan(0);
-    for (let i = 0; i < trips.length; i++) for (let j = 0; j < uploads.length; j++) {
-      const gap = (trips[i] as number) - (uploads[j] as number);
-      expect(gap < 0 || gap >= 4000, 'trip at ' + trips[i] + ' behind upload at ' + uploads[j]).toBe(true);
+    // at every round trip, a 30 KB/s link would have drawn all but 2 KB of what was sent
+    for (let i = 0; i < trips.length; i++) {
+      let backlog = 0, at = 0;
+      for (let j = 0; j < writes.length && (writes[j] as { at: number }).at <= (trips[i] as number); j++) {
+        const x = writes[j] as { at: number; bytes: number };
+        backlog = Math.max(0, backlog - (x.at - at) * 30) + x.bytes; at = x.at;
+      }
+      backlog = Math.max(0, backlog - ((trips[i] as number) - at) * 30);
+      expect(backlog, 'trip at ' + trips[i]).toBeLessThan(2000);
     }
   });
   it('the sysop view keys play each view\'s startup effect', () => {

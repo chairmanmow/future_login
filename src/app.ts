@@ -71,17 +71,29 @@ export class Session {
   version3d: Version3d | null = null;
   private depthOverride: { [band: string]: number } = {};
   private static ART_LAYER = 15;
-  // link re-probe state (same shape as the previous module's)
-  private lastLinkProbe = 0;
+  // link re-probe state
+  private nextLinkProbe = 0;
   private goodStreak = 0;
   private ceiling: Tier = 'full';
   private ceilingUntil = 0;
   private linkTimeouts = 0;
   private linkDisabled = false;
   private probeTurn = 0;
-  /** When audio bytes last went out; a link probe right behind an upload times the upload, not the link. */
-  private lastAudioUpload = 0;
-  private static AUDIO_QUIET_MS = 4000;
+  /** A bad reading waiting for a second one before the tier drops. */
+  private suspect = false;
+  private static CONFIRM_MS = 2000;
+  private static CEILING_MS = 60000;
+  /**
+   * What we have sent that an acceptable link may still be drawing: a leaky
+   * bucket drained at DRAIN_BPMS. A round trip timed behind a big frame or a
+   * clip upload would measure that backlog, not the link, so the probe waits
+   * until the bucket is nearly empty. A link slower than the drain rate is
+   * lagging for real and deserves the reading it gets.
+   */
+  private backlog = 0;
+  private backlogAt = 0;
+  private static DRAIN_BPMS = 30;
+  private static QUIET_BYTES = 2000;
   /** When the idle rotation last switched views, and what it has shown so far this call. */
   private lastRotate = 0;
   private shown: string[] = [];
@@ -172,21 +184,37 @@ export class Session {
     if (!this.player || !this.player.supported()) return;
     const cap = FILE_CAP[this.tier] || 0;
     const files = cap > 0 ? filesFor(this.rt.sounds, this.view.id, (s) => this.rt.hasher.hash(s), cap) : [];
-    if (this.player.prepare(files, this.tier)) this.audioSent();
+    this.sent(this.player.prepare(files, this.tier));
     this.ambientFor();
   }
 
-  private audioSent(): void { this.lastAudioUpload = this.rt.clock.now(); }
+  /** Account for bytes written to the terminal; see `backlog`. */
+  private sent(bytes: number): void {
+    this.drainBacklog();
+    this.backlog += bytes;
+  }
+
+  private drainBacklog(): void {
+    const now = this.rt.clock.now();
+    this.backlog = Math.max(0, this.backlog - (now - this.backlogAt) * Session.DRAIN_BPMS);
+    this.backlogAt = now;
+  }
+
+  /** True once an acceptable link would have drawn everything sent so far. */
+  private linkQuiet(): boolean {
+    this.drainBacklog();
+    return this.backlog < Session.QUIET_BYTES;
+  }
 
   private ambientFor(): void {
     if (!this.player) return;
-    if (this.player.ambient(this.tier !== 'static' && this.view.ambient ? this.view.ambient : 'none')) this.audioSent();
+    this.sent(this.player.ambient(this.tier !== 'static' && this.view.ambient ? this.view.ambient : 'none'));
   }
 
   /** The view is on screen: its startup effect. */
   private introFor(): void {
     if (!this.player || this.tier === 'static') return;
-    if (this.player.intro(this.view.intro)) this.audioSent();
+    this.sent(this.player.intro(this.view.intro));
   }
 
   now(): number { return (this.rt.clock.now() - this.start) / 1000; }
@@ -314,7 +342,7 @@ export class Session {
     this.useView(next);
   }
 
-  setTier(t: Tier): void {
+  setTier(t: Tier, why?: string): void {
     if (t === this.tier) return;
     this.tier = t;
     this.writer.budget = budgetFor(t);
@@ -322,7 +350,7 @@ export class Session {
     this.view.reset(this.ctx);
     this.ambientFor();
     this.core.dirty = true;
-    this.rt.log.info('future-login tier -> ' + t);
+    this.rt.log.info('future-login tier -> ' + t + (why ? ' (' + why + ')' : ''));
   }
 
   setDepth(d: ColorDepth): void {
@@ -347,33 +375,42 @@ export class Session {
   /**
    * While idle, time a cursor round trip. The reply only comes back once the
    * terminal has drawn everything queued ahead of it, so the lag is what the
-   * caller sees. Lag drops the tier at once; two good readings raise it one
-   * step, never above a ceiling held for two minutes after a drop.
+   * caller sees. A bad reading is checked again two seconds later and the
+   * tier drops only when the second agrees, so one spike never freezes the
+   * screen; two good readings raise it one step, never above a ceiling held
+   * for a minute after a drop.
    */
   probeLink(): void {
     if (this.cfg.tier || this.linkDisabled) return;
     const now = this.rt.clock.now();
-    this.lastLinkProbe = now;
     const lag = this.rt.link.roundTrip();
     const rank = Session.RANK;
+    const bad = lag === null || lag >= Session.LAG_LITE_MS;
+    if (bad && !this.suspect) {
+      this.suspect = true;
+      this.nextLinkProbe = now + Session.CONFIRM_MS;
+      return;
+    }
+    this.suspect = false;
+    this.nextLinkProbe = now + this.cfg.linkProbeIntervalS * 1000;
     if (lag === null) {
       this.linkTimeouts++; this.goodStreak = 0;
-      this.setTier('static');
+      this.setTier('static', 'no reply twice');
       if (this.linkTimeouts >= 2) this.linkDisabled = true;
       return;
     }
-    if (lag >= Session.LAG_LITE_MS) {
+    if (bad) {
       let target: Tier = lag >= Session.LAG_SLOW_MS ? 'static' : 'lite';
       if ((rank[target] as number) <= (rank[this.tier] as number)) target = this.tier === 'full' ? 'lite' : 'static';
-      this.ceiling = target; this.ceilingUntil = now + 120000; this.goodStreak = 0;
-      this.setTier(target);
+      this.ceiling = target; this.ceilingUntil = now + Session.CEILING_MS; this.goodStreak = 0;
+      this.setTier(target, 'lag ' + lag + ' ms twice');
       return;
     }
     this.goodStreak++;
     if (now > this.ceilingUntil) this.ceiling = 'full';
     if (this.goodStreak >= 2 && this.tier !== 'full') {
       const up: Tier = this.tier === 'static' ? 'lite' : 'full';
-      if ((rank[up] as number) >= (rank[this.ceiling] as number)) { this.setTier(up); this.goodStreak = 0; }
+      if ((rank[up] as number) >= (rank[this.ceiling] as number)) { this.setTier(up, 'lag ' + lag + ' ms'); this.goodStreak = 0; }
     }
   }
 
@@ -467,7 +504,7 @@ export class Session {
     if (this.core.panel) this.ctx.cursor = st.cursor;
     if (this.melting) this.drawMelt(g);
     this.registerHotspots(hot);
-    this.writer.flush(g, this.core.mode === 'success' || this.core.mode === 'handoff' ? null : this.ctx.cursor);
+    this.sent(this.writer.flush(g, this.core.mode === 'success' || this.core.mode === 'handoff' ? null : this.ctx.cursor));
     this.core.dirty = false;
     this.lastFrame = t;
   }
@@ -475,6 +512,7 @@ export class Session {
   run(initialKey: string): Handoff {
     const term = this.rt.term, core = this.core, cfg = this.cfg;
     this.writer.budget = budgetFor(this.tier);
+    this.nextLinkProbe = this.rt.clock.now() + cfg.linkProbeIntervalS * 1000;
     term.mouseOn();
     if (initialKey) core.input(initialKey);
     this.recedeArt();
@@ -493,8 +531,7 @@ export class Session {
       } else if (!core.panel && core.idleSeconds() > 2) {
         // idle: alternate the two probes that need the input channel
         const now = this.rt.clock.now();
-        const audioQuiet = now - this.lastAudioUpload > Session.AUDIO_QUIET_MS;
-        if (audioQuiet && now - this.lastLinkProbe > cfg.linkProbeIntervalS * 1000 && this.probeTurn++ % 2 === 0) this.probeLink();
+        if (now >= this.nextLinkProbe && this.linkQuiet() && this.probeTurn++ % 2 === 0) this.probeLink();
         else if (core.mode === 'name' && now - this.lastSizeProbe > 1500) {
           this.lastSizeProbe = now;
           const s = probeSize(term, 400, this.clockNow);
@@ -503,7 +540,7 @@ export class Session {
       }
       core.tick();
       this.rotateIfIdle();
-      if (this.player && this.player.pump(this.rt.clock.now())) this.audioSent();
+      if (this.player) this.sent(this.player.pump(this.rt.clock.now()));
       if (core.mode === 'success' && core.modeAge() * 1000 >= cfg.successHoldMs) core.finish(core.handoff || 'logon');
       const t = this.now();
       const due = interval ? (t - this.lastFrame) * 1000 >= interval : false;

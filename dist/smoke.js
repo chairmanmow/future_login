@@ -2030,23 +2030,24 @@
         this.loopWanted = false;
         this.pumpGapMs = tier === "full" ? 300 : 700;
         if (!this.supported())
-          return false;
-        var sent = false;
+          return 0;
+        var sent = 0;
         for (var i = 0; i < files.length; i++) {
           var f = files[i];
           if (f.role === "intro")
-            sent = this.send(f) || sent;
+            sent += this.send(f);
           else
             this.queue.push(f);
         }
         return sent;
       };
       Player2.prototype.send = function(f) {
-        var sent = false;
+        var sent = 0;
         if (this.cached[f.name] !== f.md5) {
-          this.term.write(apcStore(f.name, base64(f.data)));
+          var w = apcStore(f.name, base64(f.data));
+          this.term.write(w);
           this.cached[f.name] = f.md5;
-          sent = true;
+          sent = w.length;
         }
         this.ready[f.role] = f.name;
         if (f.role === "loop") {
@@ -2059,7 +2060,7 @@
       Player2.prototype.pump = function(nowMs) {
         this.keepLooping(nowMs);
         if (!this.queue.length || nowMs - this.lastUpload < this.pumpGapMs)
-          return false;
+          return 0;
         this.lastUpload = nowMs;
         return this.send(this.queue.shift());
       };
@@ -2109,20 +2110,21 @@
       };
       Player2.prototype.intro = function(fallback) {
         if (!this.on())
-          return false;
+          return 0;
         var name = this.ready["intro"];
         if (name) {
           this.playFile(name);
-          return false;
+          return 0;
         }
         if (!fallback)
-          return false;
+          return 0;
         var fx = "fl-fx-" + fallback + ".wav";
-        var sent = false;
+        var sent = 0;
         if (!this.cached[fx]) {
-          this.term.write(apcStore(fx, base64(fxWav(fallback, this.rng))));
+          var w = apcStore(fx, base64(fxWav(fallback, this.rng)));
+          this.term.write(w);
           this.cached[fx] = "synth";
-          sent = true;
+          sent = w.length;
         }
         this.playFile(fx);
         return sent;
@@ -2142,19 +2144,19 @@
         this.ambientKind = kind;
         this.loopWanted = kind !== "none";
         if (!this.supported())
-          return false;
+          return 0;
         if (kind === "none") {
           this.stopBed();
-          return false;
+          return 0;
         }
         if (this.isMuted)
-          return false;
+          return 0;
         if (this.ready["loop"]) {
           this.startLoop();
-          return false;
+          return 0;
         }
         if (this.queuedRole("loop"))
-          return false;
+          return 0;
         return this.startAmbient(kind);
       };
       Player2.prototype.queuedRole = function(role) {
@@ -2168,14 +2170,13 @@
       };
       Player2.prototype.startAmbient = function(kind) {
         var name = "fl-bed-" + kind + ".wav";
-        var s = "", sent = false;
+        var s = "";
         if (!this.ambientUploaded[kind] && !this.cached[name]) {
           s += apcStore(name, base64(ambientWav(kind, Player2.AMBIENT_SECONDS, this.rng)));
           this.ambientUploaded[kind] = true;
-          sent = true;
         }
         this.beginBed(name, Player2.AMBIENT_SECONDS, s);
-        return sent;
+        return s.length;
       };
       Player2.prototype.stop = function() {
         if (!this.supported())
@@ -3237,14 +3238,16 @@
         this.player = null;
         this.version3d = null;
         this.depthOverride = {};
-        this.lastLinkProbe = 0;
+        this.nextLinkProbe = 0;
         this.goodStreak = 0;
         this.ceiling = "full";
         this.ceilingUntil = 0;
         this.linkTimeouts = 0;
         this.linkDisabled = false;
         this.probeTurn = 0;
-        this.lastAudioUpload = 0;
+        this.suspect = false;
+        this.backlog = 0;
+        this.backlogAt = 0;
         this.lastRotate = 0;
         this.shown = [];
         this.hot = [];
@@ -3360,24 +3363,31 @@
         var files = cap > 0 ? filesFor(this.rt.sounds, this.view.id, function(s) {
           return _this.rt.hasher.hash(s);
         }, cap) : [];
-        if (this.player.prepare(files, this.tier))
-          this.audioSent();
+        this.sent(this.player.prepare(files, this.tier));
         this.ambientFor();
       };
-      Session2.prototype.audioSent = function() {
-        this.lastAudioUpload = this.rt.clock.now();
+      Session2.prototype.sent = function(bytes) {
+        this.drainBacklog();
+        this.backlog += bytes;
+      };
+      Session2.prototype.drainBacklog = function() {
+        var now = this.rt.clock.now();
+        this.backlog = Math.max(0, this.backlog - (now - this.backlogAt) * Session2.DRAIN_BPMS);
+        this.backlogAt = now;
+      };
+      Session2.prototype.linkQuiet = function() {
+        this.drainBacklog();
+        return this.backlog < Session2.QUIET_BYTES;
       };
       Session2.prototype.ambientFor = function() {
         if (!this.player)
           return;
-        if (this.player.ambient(this.tier !== "static" && this.view.ambient ? this.view.ambient : "none"))
-          this.audioSent();
+        this.sent(this.player.ambient(this.tier !== "static" && this.view.ambient ? this.view.ambient : "none"));
       };
       Session2.prototype.introFor = function() {
         if (!this.player || this.tier === "static")
           return;
-        if (this.player.intro(this.view.intro))
-          this.audioSent();
+        this.sent(this.player.intro(this.view.intro));
       };
       Session2.prototype.now = function() {
         return (this.rt.clock.now() - this.start) / 1e3;
@@ -3532,7 +3542,7 @@
         this.rt.log.info("future-login idle: view " + this.view.id + " -> " + next.id);
         this.useView(next);
       };
-      Session2.prototype.setTier = function(t) {
+      Session2.prototype.setTier = function(t, why) {
         if (t === this.tier)
           return;
         this.tier = t;
@@ -3541,7 +3551,7 @@
         this.view.reset(this.ctx);
         this.ambientFor();
         this.core.dirty = true;
-        this.rt.log.info("future-login tier -> " + t);
+        this.rt.log.info("future-login tier -> " + t + (why ? " (" + why + ")" : ""));
       };
       Session2.prototype.setDepth = function(d) {
         this.depth = d;
@@ -3566,25 +3576,32 @@
         if (this.cfg.tier || this.linkDisabled)
           return;
         var now = this.rt.clock.now();
-        this.lastLinkProbe = now;
         var lag = this.rt.link.roundTrip();
         var rank = Session2.RANK;
+        var bad = lag === null || lag >= Session2.LAG_LITE_MS;
+        if (bad && !this.suspect) {
+          this.suspect = true;
+          this.nextLinkProbe = now + Session2.CONFIRM_MS;
+          return;
+        }
+        this.suspect = false;
+        this.nextLinkProbe = now + this.cfg.linkProbeIntervalS * 1e3;
         if (lag === null) {
           this.linkTimeouts++;
           this.goodStreak = 0;
-          this.setTier("static");
+          this.setTier("static", "no reply twice");
           if (this.linkTimeouts >= 2)
             this.linkDisabled = true;
           return;
         }
-        if (lag >= Session2.LAG_LITE_MS) {
+        if (bad) {
           var target = lag >= Session2.LAG_SLOW_MS ? "static" : "lite";
           if (rank[target] <= rank[this.tier])
             target = this.tier === "full" ? "lite" : "static";
           this.ceiling = target;
-          this.ceilingUntil = now + 12e4;
+          this.ceilingUntil = now + Session2.CEILING_MS;
           this.goodStreak = 0;
-          this.setTier(target);
+          this.setTier(target, "lag " + lag + " ms twice");
           return;
         }
         this.goodStreak++;
@@ -3593,7 +3610,7 @@
         if (this.goodStreak >= 2 && this.tier !== "full") {
           var up = this.tier === "static" ? "lite" : "full";
           if (rank[up] >= rank[this.ceiling]) {
-            this.setTier(up);
+            this.setTier(up, "lag " + lag + " ms");
             this.goodStreak = 0;
           }
         }
@@ -3727,13 +3744,14 @@
         if (this.melting)
           this.drawMelt(g);
         this.registerHotspots(hot);
-        this.writer.flush(g, this.core.mode === "success" || this.core.mode === "handoff" ? null : this.ctx.cursor);
+        this.sent(this.writer.flush(g, this.core.mode === "success" || this.core.mode === "handoff" ? null : this.ctx.cursor));
         this.core.dirty = false;
         this.lastFrame = t;
       };
       Session2.prototype.run = function(initialKey) {
         var term = this.rt.term, core = this.core, cfg = this.cfg;
         this.writer.budget = budgetFor(this.tier);
+        this.nextLinkProbe = this.rt.clock.now() + cfg.linkProbeIntervalS * 1e3;
         term.mouseOn();
         if (initialKey)
           core.input(initialKey);
@@ -3758,8 +3776,7 @@
               core.input(k);
           } else if (!core.panel && core.idleSeconds() > 2) {
             var now = this.rt.clock.now();
-            var audioQuiet = now - this.lastAudioUpload > Session2.AUDIO_QUIET_MS;
-            if (audioQuiet && now - this.lastLinkProbe > cfg.linkProbeIntervalS * 1e3 && this.probeTurn++ % 2 === 0)
+            if (now >= this.nextLinkProbe && this.linkQuiet() && this.probeTurn++ % 2 === 0)
               this.probeLink();
             else if (core.mode === "name" && now - this.lastSizeProbe > 1500) {
               this.lastSizeProbe = now;
@@ -3770,8 +3787,8 @@
           }
           core.tick();
           this.rotateIfIdle();
-          if (this.player && this.player.pump(this.rt.clock.now()))
-            this.audioSent();
+          if (this.player)
+            this.sent(this.player.pump(this.rt.clock.now()));
           if (core.mode === "success" && core.modeAge() * 1e3 >= cfg.successHoldMs)
             core.finish(core.handoff || "logon");
           var t = this.now();
@@ -3789,7 +3806,10 @@
         return core.handoff || "hangup";
       };
       Session2.ART_LAYER = 15;
-      Session2.AUDIO_QUIET_MS = 4e3;
+      Session2.CONFIRM_MS = 2e3;
+      Session2.CEILING_MS = 6e4;
+      Session2.DRAIN_BPMS = 30;
+      Session2.QUIET_BYTES = 2e3;
       Session2.RANK = { full: 0, lite: 1, static: 2 };
       Session2.LAG_LITE_MS = 250;
       Session2.LAG_SLOW_MS = 800;
