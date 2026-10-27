@@ -15,7 +15,7 @@ import { DEFAULT_SOUNDS } from './audio/apc';
 import { LoginCore, Handoff, CoreEvent } from './core/login';
 import { View, ViewContext, Size, CHROME_ROWS } from './views/view';
 import { drawChrome, Hotspot, ChromeState } from './chrome/chrome';
-import { selectView } from './select/selector';
+import { selectView, eligible } from './select/selector';
 
 export interface SessionResult {
   handoff: Handoff;
@@ -82,6 +82,9 @@ export class Session {
   /** When audio bytes last went out; a link probe right behind an upload times the upload, not the link. */
   private lastAudioUpload = 0;
   private static AUDIO_QUIET_MS = 4000;
+  /** When the idle rotation last switched views, and what it has shown so far this call. */
+  private lastRotate = 0;
+  private shown: string[] = [];
 
   constructor(public rt: Runtime, public cfg: AppConfig, public views: View[]) {
     const term = rt.term;
@@ -258,12 +261,9 @@ export class Session {
     this.soundsFor();
   }
 
-  /** Switch views live (sysop test key); the core carries on. */
-  switchView(dir: number): void {
-    const list = this.views;
-    let i = list.indexOf(this.view);
-    i = (i + dir + list.length) % list.length;
-    this.view = list[i] as View;
+  /** Put another view on screen with its startup effect and bed; the core, and so the form, carries on. */
+  private useView(v: View): void {
+    this.view = v;
     this.depthOverride = {};
     this.writeDepthTable();
     this.ctx = this.makeCtx();
@@ -272,6 +272,46 @@ export class Session {
     this.soundsFor();
     this.introFor();
     this.core.dirty = true;
+  }
+
+  /** Switch views live (sysop test key). */
+  switchView(dir: number): void {
+    const list = this.views;
+    let i = list.indexOf(this.view);
+    i = (i + dir + list.length) % list.length;
+    this.useView(list[i] as View);
+  }
+
+  /**
+   * A caller idle for rotateSeconds gets another view, chosen the way the
+   * first one was, with whatever they had typed left in place. It repeats
+   * for as long as they stay idle, each eligible view once before any comes
+   * back. A pinned view never rotates.
+   */
+  private rotateIfIdle(): void {
+    const secs = this.cfg.rotateSeconds;
+    if (secs <= 0 || this.cfg.view || this.melting) return;
+    const core = this.core;
+    if (core.mode === 'success' || core.mode === 'handoff') return;
+    const now = this.rt.clock.now();
+    if (core.idleSeconds() < secs || now - this.lastRotate < secs * 1000) return;
+    this.lastRotate = now;
+    const ipState = this.rt.store.ip(this.rt.client.ip);
+    if (this.shown.indexOf(this.view.id) < 0) this.shown.push(this.view.id);
+    const pool = eligible(this.views, this.tier, this.size);
+    let left = 0;
+    for (let i = 0; i < pool.length; i++) if (this.shown.indexOf((pool[i] as View).id) < 0) left++;
+    if (!left) this.shown = [this.view.id]; // every view has had a turn: start over
+    const next = selectView({
+      views: this.views, tier: this.tier, size: this.size, lastView: this.view.id, seen: this.shown,
+      forced: null, weights: this.cfg.weights, rng: this.rt.rng,
+    });
+    if (next === this.view) return;
+    this.shown.push(next.id);
+    ipState.lastView = next.id;
+    this.rt.store.setIp(this.rt.client.ip, ipState);
+    this.rt.log.info('future-login idle: view ' + this.view.id + ' -> ' + next.id);
+    this.useView(next);
   }
 
   setTier(t: Tier): void {
@@ -462,6 +502,7 @@ export class Session {
         }
       }
       core.tick();
+      this.rotateIfIdle();
       if (this.player && this.player.pump(this.rt.clock.now())) this.audioSent();
       if (core.mode === 'success' && core.modeAge() * 1000 >= cfg.successHoldMs) core.finish(core.handoff || 'logon');
       const t = this.now();

@@ -12,6 +12,8 @@ export interface AppConfig {
   inputPollMs: number;
   /** Seconds the logon art waits for a key; 0 waits until the caller acts. */
   artTimeoutS: number;
+  /** Seconds of idleness before the screen switches to another view, keeping the form; 0 never switches. */
+  rotateSeconds: number;
   successHoldMs: number;
   view: string | null;
   weights: { [id: string]: number };
@@ -35,6 +37,7 @@ export function defaultConfig(): AppConfig {
     debug: false,
     inputPollMs: 50,
     artTimeoutS: 0,
+    rotateSeconds: 60,
     successHoldMs: 2600,
     view: null,
     weights: {},
@@ -99,6 +102,7 @@ export function configFromIni(raw: string): AppConfig {
   cfg.debug = bool(s['debug'], false);
   cfg.inputPollMs = num(s['input_poll_ms'], 50);
   cfg.artTimeoutS = num(s['art_timeout'], 0);
+  cfg.rotateSeconds = num(s['rotate_seconds'], cfg.rotateSeconds);
   cfg.successHoldMs = num(s['success_hold_ms'], cfg.successHoldMs);
   const view = s['view'];
   cfg.view = view && view !== 'random' ? view : null;

@@ -128,6 +128,13 @@ describe('selector', () => {
     const v = selectView({ views, tier: 'full', size: { cols: 80, rows: 24 }, lastView: null, forced: 'classic', weights: {}, rng: { next: () => 0.5 } });
     expect(v.id).toBe('classic');
   });
+  it('skips the views already seen this call until every one has had a turn', () => {
+    const views = createViews();
+    const ids = views.map((v) => v.id);
+    const inp = { views, tier: 'full' as const, size: { cols: 80, rows: 24 }, lastView: ids[0]!, forced: null, weights: {}, rng: { next: () => 0 } };
+    expect(selectView({ ...inp, seen: [ids[0]!, ids[1]!] }).id).toBe(ids[2]);
+    expect(selectView({ ...inp, seen: ids }).id).toBe(ids[1]);
+  });
 });
 
 describe('config', () => {
@@ -139,6 +146,8 @@ describe('config', () => {
     expect(cfg.color).toBe('256');
     expect(cfg.core.sysopHandle).toBe('zz');
     expect(configFromIni('').core.maxTries).toBe(3);
+    expect(configFromIni('').rotateSeconds).toBe(60);
+    expect(configFromIni('[future_login]\nrotate_seconds = 0\n').rotateSeconds).toBe(0);
   });
   it('sound and depth3d are on for auto, blank and on; off only when told', () => {
     expect(configFromIni('[future_login]\nsound = auto\ndepth3d = auto\n').sound).toBe(true);

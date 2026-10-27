@@ -868,6 +868,7 @@
       debug: false,
       inputPollMs: 50,
       artTimeoutS: 0,
+      rotateSeconds: 60,
       successHoldMs: 2600,
       view: null,
       weights: {},
@@ -939,6 +940,7 @@
     cfg.debug = bool(s["debug"], false);
     cfg.inputPollMs = num(s["input_poll_ms"], 50);
     cfg.artTimeoutS = num(s["art_timeout"], 0);
+    cfg.rotateSeconds = num(s["rotate_seconds"], cfg.rotateSeconds);
     cfg.successHoldMs = num(s["success_hold_ms"], cfg.successHoldMs);
     var view = s["view"];
     cfg.view = view && view !== "random" ? view : null;
@@ -3438,9 +3440,14 @@
         if (list[i].id === inp.forced)
           return list[i];
     }
+    var seen = inp.seen || [];
     var pool = list.filter(function(v2) {
-      return v2.id !== inp.lastView;
+      return v2.id !== inp.lastView && seen.indexOf(v2.id) < 0;
     });
+    if (!pool.length)
+      pool = list.filter(function(v2) {
+        return v2.id !== inp.lastView;
+      });
     if (!pool.length)
       pool = list;
     var total = 0;
@@ -3509,6 +3516,8 @@
         this.linkDisabled = false;
         this.probeTurn = 0;
         this.lastAudioUpload = 0;
+        this.lastRotate = 0;
+        this.shown = [];
         this.hot = [];
         var term = rt.term;
         this.writer = new Writer(term);
@@ -3738,11 +3747,8 @@
         });
         this.soundsFor();
       };
-      Session2.prototype.switchView = function(dir) {
-        var list = this.views;
-        var i = list.indexOf(this.view);
-        i = (i + dir + list.length) % list.length;
-        this.view = list[i];
+      Session2.prototype.useView = function(v) {
+        this.view = v;
         this.depthOverride = {};
         this.writeDepthTable();
         this.ctx = this.makeCtx();
@@ -3751,6 +3757,51 @@
         this.soundsFor();
         this.introFor();
         this.core.dirty = true;
+      };
+      Session2.prototype.switchView = function(dir) {
+        var list = this.views;
+        var i = list.indexOf(this.view);
+        i = (i + dir + list.length) % list.length;
+        this.useView(list[i]);
+      };
+      Session2.prototype.rotateIfIdle = function() {
+        var secs = this.cfg.rotateSeconds;
+        if (secs <= 0 || this.cfg.view || this.melting)
+          return;
+        var core = this.core;
+        if (core.mode === "success" || core.mode === "handoff")
+          return;
+        var now = this.rt.clock.now();
+        if (core.idleSeconds() < secs || now - this.lastRotate < secs * 1e3)
+          return;
+        this.lastRotate = now;
+        var ipState = this.rt.store.ip(this.rt.client.ip);
+        if (this.shown.indexOf(this.view.id) < 0)
+          this.shown.push(this.view.id);
+        var pool = eligible(this.views, this.tier, this.size);
+        var left = 0;
+        for (var i = 0; i < pool.length; i++)
+          if (this.shown.indexOf(pool[i].id) < 0)
+            left++;
+        if (!left)
+          this.shown = [this.view.id];
+        var next = selectView({
+          views: this.views,
+          tier: this.tier,
+          size: this.size,
+          lastView: this.view.id,
+          seen: this.shown,
+          forced: null,
+          weights: this.cfg.weights,
+          rng: this.rt.rng
+        });
+        if (next === this.view)
+          return;
+        this.shown.push(next.id);
+        ipState.lastView = next.id;
+        this.rt.store.setIp(this.rt.client.ip, ipState);
+        this.rt.log.info("future-login idle: view " + this.view.id + " -> " + next.id);
+        this.useView(next);
       };
       Session2.prototype.setTier = function(t) {
         if (t === this.tier)
@@ -3989,6 +4040,7 @@
             }
           }
           core.tick();
+          this.rotateIfIdle();
           if (this.player && this.player.pump(this.rt.clock.now()))
             this.audioSent();
           if (core.mode === "success" && core.modeAge() * 1e3 >= cfg.successHoldMs)

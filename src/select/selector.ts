@@ -10,6 +10,8 @@ export interface SelectInput {
   tier: Tier;
   size: Size;
   lastView: string | null;
+  /** Views already shown this call: skipped until every eligible view has had a turn. */
+  seen?: string[];
   forced: string | null;
   weights: { [id: string]: number };
   rng: Rng;
@@ -28,7 +30,9 @@ export function selectView(inp: SelectInput): View {
   if (inp.forced) {
     for (let i = 0; i < list.length; i++) if ((list[i] as View).id === inp.forced) return list[i] as View;
   }
-  let pool = list.filter((v) => v.id !== inp.lastView);
+  const seen = inp.seen || [];
+  let pool = list.filter((v) => v.id !== inp.lastView && seen.indexOf(v.id) < 0);
+  if (!pool.length) pool = list.filter((v) => v.id !== inp.lastView);
   if (!pool.length) pool = list;
   let total = 0;
   const w: number[] = [];

@@ -267,4 +267,41 @@ describe('sound in the session', () => {
     }
     expect(text).toContain('fl-bed-' + views[2]!.ambient);
   });
+  it('an idle caller gets another view with its startup effect, the form left as typed', () => {
+    const rt = createFakeRuntime();
+    rt.term.replies.push(SINK);
+    rt.rng.next = () => 0; // the first eligible view that is not the last one
+    const cfg = defaultConfig();
+    cfg.tier = 'full'; cfg.color = '16'; cfg.rotateSeconds = 30;
+    const t0 = rt.clock.now();
+    const keys: { at: number; key: string }[] = [{ at: t0 + 300, key: ' ' }];
+    let at = t0 + 2500;
+    for (const c of 'nigh') { keys.push({ at, key: c }); at += 100; }
+    // idle well past two rotations, then hang up from the bar (Sign in, New here, Can't get in, What's this?, Hang up)
+    at += 70000;
+    for (let i = 0; i < 4; i++) { keys.push({ at, key: 'ArrowRight' }); at += 150; }
+    keys.push({ at, key: 'Enter' }, { at: at + 300, key: 'ArrowDown' }, { at: at + 500, key: 'Enter' });
+    rt.term.script = keys;
+    const views = createViews();
+    const res = runSession(rt, cfg, views);
+    expect(res.core.field).toBe('nigh');
+    expect(res.view.id).toBe(views[2]!.id);
+    const text = rt.term.text();
+    for (const v of [views[1]!, views[2]!]) expect(text, v.id).toContain('A;Load;S=4;fl-fx-' + v.intro + '.wav');
+    expect(rt.log.lines.filter((l) => l.indexOf('idle: view') >= 0)).toHaveLength(2);
+    expect(rt.store.ip(rt.client.ip).lastView).toBe(views[2]!.id);
+  });
+  it('a pinned view never rotates', () => {
+    const rt = createFakeRuntime();
+    const cfg = defaultConfig();
+    cfg.tier = 'full'; cfg.color = '16'; cfg.rotateSeconds = 30; cfg.view = 'classic';
+    const t0 = rt.clock.now();
+    const keys: { at: number; key: string }[] = [{ at: t0 + 300, key: ' ' }, { at: t0 + 2500, key: 'n' }];
+    let at = t0 + 70000;
+    for (let i = 0; i < 4; i++) { keys.push({ at, key: 'ArrowRight' }); at += 150; }
+    keys.push({ at, key: 'Enter' }, { at: at + 300, key: 'ArrowDown' }, { at: at + 500, key: 'Enter' });
+    rt.term.script = keys;
+    const res = runSession(rt, cfg, createViews());
+    expect(res.view.id).toBe('classic');
+  });
 });

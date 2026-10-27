@@ -20,6 +20,9 @@ calls look the same.
   one-time emailed code, a plain "no email on file, message the sysop" path,
   a sysop message form that needs no account, and a help panel that opens by
   itself only for a caller who has touched nothing for a while.
+- A caller idle for a minute gets another view, startup sound and bed
+  included, with whatever they had typed left in place; it keeps rotating
+  while they stay idle (`rotate_seconds`, 0 turns it off).
 - Signup is one way out of this screen, so every route to it but a typed
   `new` asks first.
 - `new` at the name prompt goes straight to signup, before any lookup.
