@@ -7,6 +7,8 @@ import { createFakeRuntime } from '../src/runtime/fake';
 import { SCENARIOS, runScenario } from '../src/testing/scenarios';
 import { createViews } from '../src/views/all';
 import { LoginCore } from '../src/core/login';
+import { runSession } from '../src/app';
+import { defaultConfig } from '../src/config';
 
 describe('apc audio builders', () => {
   it('writes a valid 8-bit mono RIFF header', () => {
@@ -221,5 +223,48 @@ describe('a fully capable terminal', () => {
     for (const c of 'xyzzy') core.input(c);
     core.input('Enter');
     expect(core.sysopMode).toBe(true);
+  });
+});
+
+describe('sound in the session', () => {
+  const SINK = { query: 'Q;libsndfile', reply: '\x1b[=7;100;1n' };
+  it('the link probe never times a round trip right behind an audio upload', () => {
+    const view = createViews()[0]!;
+    const uploads: number[] = [], trips: number[] = [];
+    const out = runScenario({ view, tier: 'full', depth: '16', scenario: SCENARIOS[2]!, cfg: { tier: null, linkProbeIntervalS: 1 }, setup: (rt) => {
+      rt.term.replies.push(SINK);
+      const w = rt.term.write.bind(rt.term);
+      rt.term.write = (s: string) => { if (s.indexOf('C;S;') >= 0) uploads.push(rt.clock.now()); w(s); };
+      const link = rt.link;
+      link.roundTrip = () => { link.trips++; trips.push(rt.clock.now()); return 30; };
+    } });
+    expect(out.problems).toEqual([]);
+    expect(uploads.length).toBeGreaterThan(0);
+    expect(trips.length).toBeGreaterThan(0);
+    for (let i = 0; i < trips.length; i++) for (let j = 0; j < uploads.length; j++) {
+      const gap = (trips[i] as number) - (uploads[j] as number);
+      expect(gap < 0 || gap >= 4000, 'trip at ' + trips[i] + ' behind upload at ' + uploads[j]).toBe(true);
+    }
+  });
+  it('the sysop view keys play each view\'s startup effect', () => {
+    const rt = createFakeRuntime();
+    rt.term.replies.push(SINK);
+    const cfg = defaultConfig();
+    cfg.tier = 'full'; cfg.color = '16'; cfg.core.sysopSecret = 'xyzzy'; cfg.view = 'classic';
+    const t0 = rt.clock.now();
+    const keys: { at: number; key: string }[] = [{ at: t0 + 300, key: ' ' }];
+    let at = t0 + 2500;
+    for (const c of 'xyzzy') { keys.push({ at, key: c }); at += 100; }
+    keys.push({ at: at + 200, key: 'Enter' }, { at: at + 1500, key: ']' }, { at: at + 3000, key: ']' }, { at: at + 4500, key: 'ArrowRight' }, { at: at + 4700, key: 'ArrowRight' }, { at: at + 4900, key: 'ArrowRight' }, { at: at + 5100, key: 'ArrowRight' }, { at: at + 5300, key: 'Enter' }, { at: at + 5600, key: 'ArrowDown' }, { at: at + 5800, key: 'Enter' });
+    rt.term.script = keys;
+    const views = createViews();
+    runSession(rt, cfg, views);
+    const text = rt.term.text();
+    const first = views[0]!.intro as string, second = views[1]!.intro as string, third = views[2]!.intro as string;
+    for (const k of [first, second, third]) {
+      expect(text, k).toContain('C;S;fl-fx-' + k + '.wav');
+      expect(text, k).toContain('A;Load;S=4;fl-fx-' + k + '.wav');
+    }
+    expect(text).toContain('fl-bed-' + views[2]!.ambient);
   });
 });

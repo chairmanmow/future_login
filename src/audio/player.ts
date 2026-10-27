@@ -122,30 +122,38 @@ export class Player {
   /** What the terminal already holds, from a C;L reply. */
   setCache(listing: string): void { this.cached = parseCacheList(listing); }
 
-  /** Stage a view's files: the intro goes up now, the rest one per pump. */
-  prepare(files: SoundFile[], tier: Tier): void {
+  /** Stage a view's files: the intro goes up now, the rest one per pump. Returns true when bytes went out. */
+  prepare(files: SoundFile[], tier: Tier): boolean {
     this.ready = {};
     this.queue = [];
     this.loopWanted = false;
     this.pumpGapMs = tier === 'full' ? 300 : 700;
-    if (!this.supported()) return;
+    if (!this.supported()) return false;
+    let sent = false;
     for (let i = 0; i < files.length; i++) {
       const f = files[i] as SoundFile;
-      if (f.role === 'intro') this.send(f); else this.queue.push(f);
+      if (f.role === 'intro') sent = this.send(f) || sent; else this.queue.push(f);
     }
+    return sent;
   }
 
-  private send(f: SoundFile): void {
-    if (this.cached[f.name] !== f.md5) { this.term.write(apcStore(f.name, base64(f.data))); this.cached[f.name] = f.md5; }
+  /** True when the file's bytes were written (not already in the terminal's cache). */
+  private send(f: SoundFile): boolean {
+    let sent = false;
+    if (this.cached[f.name] !== f.md5) { this.term.write(apcStore(f.name, base64(f.data))); this.cached[f.name] = f.md5; sent = true; }
     this.ready[f.role] = f.name;
     if (f.role === 'loop' && this.loopWanted && !this.isMuted) this.startLoop();
+    return sent;
   }
 
-  /** Called every loop tick: drip one queued upload at a time. */
-  pump(nowMs: number): void {
-    if (!this.queue.length || nowMs - this.lastUpload < this.pumpGapMs) return;
+  /**
+   * Called every loop tick: drip one queued upload at a time. Returns true
+   * when bytes went out, so the caller can keep its link timing clear of them.
+   */
+  pump(nowMs: number): boolean {
+    if (!this.queue.length || nowMs - this.lastUpload < this.pumpGapMs) return false;
     this.lastUpload = nowMs;
-    this.send(this.queue.shift() as SoundFile);
+    return this.send(this.queue.shift() as SoundFile);
   }
 
   /** True when a file backs this role for the current view. */
@@ -163,16 +171,18 @@ export class Player {
     else if (this.ambientKind !== 'none') this.startAmbient(this.ambientKind);
   }
 
-  /** The view's startup effect: its file, else the synthesized sketch. */
-  intro(fallback: FxKind | undefined): void {
-    if (!this.on()) return;
+  /** The view's startup effect: its file, else the synthesized sketch. Returns true when a clip was uploaded. */
+  intro(fallback: FxKind | undefined): boolean {
+    if (!this.on()) return false;
     const name = this.ready['intro'];
-    if (name) { this.playFile(name); return; }
-    if (!fallback) return;
+    if (name) { this.playFile(name); return false; }
+    if (!fallback) return false;
     // any earlier rendering of the sketch the terminal still holds will do
     const fx = 'fl-fx-' + fallback + '.wav';
-    if (!this.cached[fx]) { this.term.write(apcStore(fx, base64(fxWav(fallback, this.rng)))); this.cached[fx] = 'synth'; }
+    let sent = false;
+    if (!this.cached[fx]) { this.term.write(apcStore(fx, base64(fxWav(fallback, this.rng)))); this.cached[fx] = 'synth'; sent = true; }
     this.playFile(fx);
+    return sent;
   }
 
   /** An event sound: the event's file when there is one, else the tones. */
@@ -183,15 +193,16 @@ export class Player {
     if (tones && tones.length) this.term.write(tonesWire(tones));
   }
 
-  /** Loop the view's bed: its loop file once it has landed, else the synthesized bed; 'none' stops it. */
-  ambient(kind: AmbientKind): void {
+  /** Loop the view's bed: its loop file once it has landed, else the synthesized bed; 'none' stops it. Returns true when a clip was uploaded. */
+  ambient(kind: AmbientKind): boolean {
     this.ambientKind = kind;
     this.loopWanted = kind !== 'none';
-    if (!this.supported()) return;
-    if (kind === 'none') { this.term.write(apcFlush(AMBIENT_CHANNEL)); return; }
-    if (this.isMuted) return;
-    if (this.ready['loop']) this.startLoop();
-    else if (!this.queuedRole('loop')) this.startAmbient(kind);
+    if (!this.supported()) return false;
+    if (kind === 'none') { this.term.write(apcFlush(AMBIENT_CHANNEL)); return false; }
+    if (this.isMuted) return false;
+    if (this.ready['loop']) { this.startLoop(); return false; }
+    if (this.queuedRole('loop')) return false;
+    return this.startAmbient(kind);
   }
 
   private queuedRole(role: string): boolean {
@@ -203,12 +214,13 @@ export class Player {
     this.term.write(apcFlush(AMBIENT_CHANNEL) + apcLoad(AMBIENT_SLOT, this.ready['loop'] as string) + apcQueue(AMBIENT_CHANNEL, AMBIENT_SLOT, true));
   }
 
-  private startAmbient(kind: AmbientKind): void {
+  private startAmbient(kind: AmbientKind): boolean {
     const name = 'fl-bed-' + kind + '.wav';
-    let s = apcFlush(AMBIENT_CHANNEL);
-    if (!this.ambientUploaded[kind] && !this.cached[name]) { s += apcStore(name, base64(ambientWav(kind, 4, this.rng))); this.ambientUploaded[kind] = true; }
+    let s = apcFlush(AMBIENT_CHANNEL), sent = false;
+    if (!this.ambientUploaded[kind] && !this.cached[name]) { s += apcStore(name, base64(ambientWav(kind, 4, this.rng))); this.ambientUploaded[kind] = true; sent = true; }
     s += apcLoad(AMBIENT_SLOT, name) + apcQueue(AMBIENT_CHANNEL, AMBIENT_SLOT, true);
     this.term.write(s);
+    return sent;
   }
 
   /** Silence everything; called before the handoff. */

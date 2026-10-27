@@ -79,6 +79,9 @@ export class Session {
   private linkTimeouts = 0;
   private linkDisabled = false;
   private probeTurn = 0;
+  /** When audio bytes last went out; a link probe right behind an upload times the upload, not the link. */
+  private lastAudioUpload = 0;
+  private static AUDIO_QUIET_MS = 4000;
 
   constructor(public rt: Runtime, public cfg: AppConfig, public views: View[]) {
     const term = rt.term;
@@ -166,19 +169,21 @@ export class Session {
     if (!this.player || !this.player.supported()) return;
     const cap = FILE_CAP[this.tier] || 0;
     const files = cap > 0 ? filesFor(this.rt.sounds, this.view.id, (s) => this.rt.hasher.hash(s), cap) : [];
-    this.player.prepare(files, this.tier);
+    if (this.player.prepare(files, this.tier)) this.audioSent();
     this.ambientFor();
   }
 
+  private audioSent(): void { this.lastAudioUpload = this.rt.clock.now(); }
+
   private ambientFor(): void {
     if (!this.player) return;
-    this.player.ambient(this.tier !== 'static' && this.view.ambient ? this.view.ambient : 'none');
+    if (this.player.ambient(this.tier !== 'static' && this.view.ambient ? this.view.ambient : 'none')) this.audioSent();
   }
 
   /** The view is on screen: its startup effect. */
   private introFor(): void {
     if (!this.player || this.tier === 'static') return;
-    this.player.intro(this.view.intro);
+    if (this.player.intro(this.view.intro)) this.audioSent();
   }
 
   now(): number { return (this.rt.clock.now() - this.start) / 1000; }
@@ -448,7 +453,8 @@ export class Session {
       } else if (!core.panel && core.idleSeconds() > 2) {
         // idle: alternate the two probes that need the input channel
         const now = this.rt.clock.now();
-        if (now - this.lastLinkProbe > cfg.linkProbeIntervalS * 1000 && this.probeTurn++ % 2 === 0) this.probeLink();
+        const audioQuiet = now - this.lastAudioUpload > Session.AUDIO_QUIET_MS;
+        if (audioQuiet && now - this.lastLinkProbe > cfg.linkProbeIntervalS * 1000 && this.probeTurn++ % 2 === 0) this.probeLink();
         else if (core.mode === 'name' && now - this.lastSizeProbe > 1500) {
           this.lastSizeProbe = now;
           const s = probeSize(term, 400, this.clockNow);
@@ -456,7 +462,7 @@ export class Session {
         }
       }
       core.tick();
-      if (this.player) this.player.pump(this.rt.clock.now());
+      if (this.player && this.player.pump(this.rt.clock.now())) this.audioSent();
       if (core.mode === 'success' && core.modeAge() * 1000 >= cfg.successHoldMs) core.finish(core.handoff || 'logon');
       const t = this.now();
       const due = interval ? (t - this.lastFrame) * 1000 >= interval : false;

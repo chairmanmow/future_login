@@ -3164,29 +3164,34 @@
         this.loopWanted = false;
         this.pumpGapMs = tier === "full" ? 300 : 700;
         if (!this.supported())
-          return;
+          return false;
+        var sent = false;
         for (var i = 0; i < files.length; i++) {
           var f = files[i];
           if (f.role === "intro")
-            this.send(f);
+            sent = this.send(f) || sent;
           else
             this.queue.push(f);
         }
+        return sent;
       };
       Player2.prototype.send = function(f) {
+        var sent = false;
         if (this.cached[f.name] !== f.md5) {
           this.term.write(apcStore(f.name, base64(f.data)));
           this.cached[f.name] = f.md5;
+          sent = true;
         }
         this.ready[f.role] = f.name;
         if (f.role === "loop" && this.loopWanted && !this.isMuted)
           this.startLoop();
+        return sent;
       };
       Player2.prototype.pump = function(nowMs) {
         if (!this.queue.length || nowMs - this.lastUpload < this.pumpGapMs)
-          return;
+          return false;
         this.lastUpload = nowMs;
-        this.send(this.queue.shift());
+        return this.send(this.queue.shift());
       };
       Player2.prototype.hasFile = function(role) {
         return !!this.ready[role];
@@ -3207,20 +3212,23 @@
       };
       Player2.prototype.intro = function(fallback2) {
         if (!this.on())
-          return;
+          return false;
         var name = this.ready["intro"];
         if (name) {
           this.playFile(name);
-          return;
+          return false;
         }
         if (!fallback2)
-          return;
+          return false;
         var fx = "fl-fx-" + fallback2 + ".wav";
+        var sent = false;
         if (!this.cached[fx]) {
           this.term.write(apcStore(fx, base64(fxWav(fallback2, this.rng))));
           this.cached[fx] = "synth";
+          sent = true;
         }
         this.playFile(fx);
+        return sent;
       };
       Player2.prototype.play = function(role, tones) {
         if (!this.on())
@@ -3237,17 +3245,20 @@
         this.ambientKind = kind;
         this.loopWanted = kind !== "none";
         if (!this.supported())
-          return;
+          return false;
         if (kind === "none") {
           this.term.write(apcFlush(AMBIENT_CHANNEL));
-          return;
+          return false;
         }
         if (this.isMuted)
-          return;
-        if (this.ready["loop"])
+          return false;
+        if (this.ready["loop"]) {
           this.startLoop();
-        else if (!this.queuedRole("loop"))
-          this.startAmbient(kind);
+          return false;
+        }
+        if (this.queuedRole("loop"))
+          return false;
+        return this.startAmbient(kind);
       };
       Player2.prototype.queuedRole = function(role) {
         for (var i = 0; i < this.queue.length; i++)
@@ -3260,13 +3271,15 @@
       };
       Player2.prototype.startAmbient = function(kind) {
         var name = "fl-bed-" + kind + ".wav";
-        var s = apcFlush(AMBIENT_CHANNEL);
+        var s = apcFlush(AMBIENT_CHANNEL), sent = false;
         if (!this.ambientUploaded[kind] && !this.cached[name]) {
           s += apcStore(name, base64(ambientWav(kind, 4, this.rng)));
           this.ambientUploaded[kind] = true;
+          sent = true;
         }
         s += apcLoad(AMBIENT_SLOT, name) + apcQueue(AMBIENT_CHANNEL, AMBIENT_SLOT, true);
         this.term.write(s);
+        return sent;
       };
       Player2.prototype.stop = function() {
         if (!this.supported())
@@ -3495,6 +3508,7 @@
         this.linkTimeouts = 0;
         this.linkDisabled = false;
         this.probeTurn = 0;
+        this.lastAudioUpload = 0;
         this.hot = [];
         var term = rt.term;
         this.writer = new Writer(term);
@@ -3608,18 +3622,24 @@
         var files = cap > 0 ? filesFor(this.rt.sounds, this.view.id, function(s) {
           return _this.rt.hasher.hash(s);
         }, cap) : [];
-        this.player.prepare(files, this.tier);
+        if (this.player.prepare(files, this.tier))
+          this.audioSent();
         this.ambientFor();
+      };
+      Session2.prototype.audioSent = function() {
+        this.lastAudioUpload = this.rt.clock.now();
       };
       Session2.prototype.ambientFor = function() {
         if (!this.player)
           return;
-        this.player.ambient(this.tier !== "static" && this.view.ambient ? this.view.ambient : "none");
+        if (this.player.ambient(this.tier !== "static" && this.view.ambient ? this.view.ambient : "none"))
+          this.audioSent();
       };
       Session2.prototype.introFor = function() {
         if (!this.player || this.tier === "static")
           return;
-        this.player.intro(this.view.intro);
+        if (this.player.intro(this.view.intro))
+          this.audioSent();
       };
       Session2.prototype.now = function() {
         return (this.rt.clock.now() - this.start) / 1e3;
@@ -3958,7 +3978,8 @@
               core.input(k);
           } else if (!core.panel && core.idleSeconds() > 2) {
             var now = this.rt.clock.now();
-            if (now - this.lastLinkProbe > cfg.linkProbeIntervalS * 1e3 && this.probeTurn++ % 2 === 0)
+            var audioQuiet = now - this.lastAudioUpload > Session2.AUDIO_QUIET_MS;
+            if (audioQuiet && now - this.lastLinkProbe > cfg.linkProbeIntervalS * 1e3 && this.probeTurn++ % 2 === 0)
               this.probeLink();
             else if (core.mode === "name" && now - this.lastSizeProbe > 1500) {
               this.lastSizeProbe = now;
@@ -3968,8 +3989,8 @@
             }
           }
           core.tick();
-          if (this.player)
-            this.player.pump(this.rt.clock.now());
+          if (this.player && this.player.pump(this.rt.clock.now()))
+            this.audioSent();
           if (core.mode === "success" && core.modeAge() * 1e3 >= cfg.successHoldMs)
             core.finish(core.handoff || "logon");
           var t = this.now();
@@ -3987,6 +4008,7 @@
         return core.handoff || "hangup";
       };
       Session2.ART_LAYER = 15;
+      Session2.AUDIO_QUIET_MS = 4e3;
       Session2.RANK = { full: 0, lite: 1, static: 2 };
       Session2.LAG_LITE_MS = 250;
       Session2.LAG_SLOW_MS = 800;
