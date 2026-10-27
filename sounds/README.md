@@ -3,6 +3,11 @@
 Drop real recordings here and the login plays them instead of its synthesized
 sketches. Nothing is required; every view works with no files at all.
 
+`python3 -I scripts/fetch-sounds.py [view ...]` fills this folder with
+Creative Commons 0 recordings from freesound.org (searches filtered on the
+license, so nothing needs attribution) and lists each one in `SOURCES.md`.
+Replace any of them by hand; the script only overwrites what it fetches.
+
 ```
 sounds/<view>/intro.wav     the startup effect, once the art has melted away
 sounds/<view>/loop.wav      the bed that loops under the view (make it seamless)
@@ -21,7 +26,8 @@ ffmpeg -i in.wav -ac 1 -ar 22050 -acodec pcm_u8 sounds/classic/intro.wav
 ffmpeg -i in.wav -ac 1 -ar 11025 -acodec pcm_u8 sounds/classic/loop.wav
 ```
 
-A file bigger than 160 KB is skipped on the lite link tier (1.5 MB on full).
+A file bigger than 100 KB is skipped on the lite link tier (1.5 MB on full), so
+a lite caller gets the intro and a synthesized bed rather than a 130 KB loop.
 
 Events: `key back found notfound badpass locked success panel panelclose
 invalid accepted sent new`.

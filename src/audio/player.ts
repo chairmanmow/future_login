@@ -71,7 +71,7 @@ export const EVENT_ROLES = ['key', 'back', 'found', 'notfound', 'badpass', 'lock
 const EXTS = ['wav', 'ogg', 'flac', 'mp3'];
 
 /** Upload caps per tier, raw bytes per file; a bigger file is left to the fallback. */
-export const FILE_CAP: { [t: string]: number } = { full: 1500000, lite: 160000, static: 0 };
+export const FILE_CAP: { [t: string]: number } = { full: 1500000, lite: 100000, static: 0 };
 
 /** A view's files from the source: intro, loop and events, common/ behind the view's own. */
 export function filesFor(src: SoundSource, viewId: string, hash: (s: string) => string, cap: number): SoundFile[] {

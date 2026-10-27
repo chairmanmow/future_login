@@ -3098,7 +3098,7 @@
   }
   var EVENT_ROLES = ["key", "back", "found", "notfound", "badpass", "locked", "success", "panel", "panelclose", "invalid", "accepted", "sent", "new"];
   var EXTS = ["wav", "ogg", "flac", "mp3"];
-  var FILE_CAP = { full: 15e5, lite: 16e4, static: 0 };
+  var FILE_CAP = { full: 15e5, lite: 1e5, static: 0 };
   function filesFor(src, viewId, hash, cap) {
     var all = src.list();
     var have = {};
