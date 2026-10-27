@@ -30,8 +30,10 @@ calls look the same.
 - Esc is always back. It never hangs up.
 - Mouse: every bar item, badge, panel choice and field is clickable.
 - Adapts to the terminal: measured link speed picks a full, lite or static
-  tier; color depth is probed (truecolor, 256 or 16) and views are authored
-  in truecolor and quantized on the way out; the screen size is probed and
+  tier; color depth is probed (truecolor, 256 or 16: the terminal's own
+  answers, then the terminal type it negotiated, so a Mac Terminal declared
+  as xterm-256color gets 256 and one declared as vt100 gets 16) and views
+  are authored in truecolor and quantized on the way out; the screen size is probed and
   re-probed, and views center themselves on bigger terminals; sound plays
   through the terminal's APC audio when it answers the probe; on the 3dBBS
   client the views separate into depth layers.

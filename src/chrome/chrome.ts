@@ -56,22 +56,31 @@ export function drawChrome(g: Grid, core: LoginCore, skin: PanelSkin, st: Chrome
     g.text(right - 1 - info.length - host.length, rows - 2, info, 8);
     g.text(right - 1 - host.length, rows - 2, host, 11);
   }
+  // every item must show, since the arrows visit all of them: padding and gaps
+  // shrink until the row fits, and past that the badge gives up handle letters
+  const bi = bar.length - 1;
+  const labels: string[] = [];
+  let sum = 0;
+  for (let i = 0; i < bi; i++) { const l = (bar[i] as { label: string }).label; labels.push(l); sum += l.length; }
+  let handle = decoded(core.handle, st);
+  let pad = 1, gap = 1;
+  const width = (): number => sum + labels.length * 2 * pad + Math.max(0, labels.length - 1) * gap;
+  const room = (): number => right - 1 - (handle.length + 8) - 1 - left;
+  const tries = [[1, 0], [0, 1], [0, 0]];
+  for (let k = 0; k < tries.length && width() > room(); k++) { pad = (tries[k] as number[])[0] as number; gap = (tries[k] as number[])[1] as number; }
+  if (width() > room()) handle = handle.substr(0, Math.max(0, handle.length - (width() - room())));
   let x = left;
-  const badgeW = bar[bar.length - 1] ? (bar[bar.length - 1] as { label: string }).label.length + 2 : 0;
-  for (let i = 0; i < bar.length - 1; i++) {
-    const item = bar[i] as { label: string };
-    const lab = ' ' + item.label + ' ';
-    if (x + lab.length > right - badgeW - 1) break;
+  for (let i = 0; i < bi; i++) {
+    const lab = pad ? ' ' + labels[i] + ' ' : labels[i] as string;
     const on = !p && i === core.sel;
     g.text(x, rows - 1, lab, on ? skin.hiFg : p ? 8 : skin.barFg, on ? skin.hiBg : 0);
     hot.push({ x0: x, x1: x + lab.length, y: rows - 1, bar: i });
-    x += lab.length + 1;
+    x += lab.length + gap;
   }
   // the sysop badge doubles as "message the sysop"
-  const bi = bar.length - 1;
-  const bx = right - 1 - (core.handle.length + 8), on2 = !p && core.sel === bi;
+  const bx = right - 1 - (handle.length + 8), on2 = !p && core.sel === bi;
   g.text(bx, rows - 1, ' sysop ', on2 ? skin.hiFg : 8, on2 ? skin.hiBg : 0);
-  g.text(bx + 7, rows - 1, decoded(core.handle, st) + ' ', on2 ? skin.hiFg : 10, on2 ? skin.hiBg : 0);
+  g.text(bx + 7, rows - 1, handle + ' ', on2 ? skin.hiFg : 10, on2 ? skin.hiBg : 0);
   hot.push({ x0: bx, x1: right - 1, y: rows - 1, bar: bi });
   if (p) { st.cursor = null; drawPanel(g, core, p, skin, st, hot); }
   return hot;

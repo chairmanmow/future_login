@@ -9,11 +9,20 @@
  *   CSI c              DA          CSI = 67;84;101;114;109;maj;min c   CTerm >= 1.0 -> true
  *
  * Sixel: CTerm by its CTDA (CSI < c) attribute 4; everyone else by DA1 attribute 4.
+ *
+ * Two additions over the Go reference. The negotiated terminal type (telnet
+ * TERMINAL-TYPE, rlogin) is one more positive answer: "256color" lifts a
+ * silent terminal to 256, "truecolor"/"direct" to 24-bit; Mac Terminal answers
+ * DA1 and nothing else, so its type string is the only way it can say so.
+ * And the burst conceals its own text first (SGR 8, black on black): a
+ * terminal that does not know DCS or APC prints the payload as text, and this
+ * keeps that off the screen until the first frame resets the attributes.
  */
 import { TerminalIo, ColorDepth } from '../runtime/types';
 import { Now } from './size';
 
-export const QUERIES = '\x1b[>q' + '\x1b[38;2;1;2;3m\x1bP$qm\x1b\\\x1b[0m' + '\x1b[?2;1S' + '\x1b[c';
+export const CONCEAL = '\x1b[0;8;30;40m';
+export const QUERIES = '\x1b[>q' + CONCEAL + '\x1b[38;2;1;2;3m\x1bP$qm\x1b\\' + '\x1b[?2;1S' + '\x1b[c';
 const CTDA_QUERY = '\x1b[<c';
 
 export interface ProbeResult {
@@ -37,10 +46,12 @@ interface Signals {
   ctdaSeen: boolean; ctda: string;
   replies: number;
   leftover: string;
+  /** The negotiated terminal type, '' when the link carried none. */
+  typeName: string;
 }
 
 function blank(): Signals {
-  return { terminal: '', termSeen: false, rqss: '', rqssSeen: false, graphics: false, daSeen: false, da1: '', ctermOK: false, ctermMajor: 0, ctermMinor: 0, ctdaSeen: false, ctda: '', replies: 0, leftover: '' };
+  return { terminal: '', termSeen: false, rqss: '', rqssSeen: false, graphics: false, daSeen: false, da1: '', ctermOK: false, ctermMajor: 0, ctermMinor: 0, ctdaSeen: false, ctda: '', replies: 0, leftover: '', typeName: '' };
 }
 
 const CTERM_SIG = '67;84;101;114;109';
@@ -103,6 +114,14 @@ function depthForTerminal(name: string): { depth: ColorDepth; why: string } {
   return { depth: '16', why: '' };
 }
 
+/** What the negotiated terminal type promises; '' or a plain name promises nothing. */
+export function depthForType(name: string): { depth: ColorDepth; why: string } {
+  const n = name.toLowerCase();
+  if (n.indexOf('truecolor') >= 0 || n.indexOf('direct') >= 0 || n.indexOf('24bit') >= 0) return { depth: 'true', why: 'terminal type ' + name };
+  if (n.indexOf('256') >= 0) return { depth: '256', why: 'terminal type ' + name };
+  return { depth: '16', why: '' };
+}
+
 function hasAttr(list: string, attr: string): boolean {
   const parts = list.split(';');
   for (let i = 0; i < parts.length; i++) if (parts[i] === attr) return true;
@@ -129,6 +148,8 @@ export function decide(s: Signals, timeoutMs: number): ProbeResult {
   if (s.termSeen) { const d = depthForTerminal(s.terminal); if (d.depth !== '16') { res.depth = d.depth; res.reason = d.why; return res; } }
   if (s.graphics) { res.depth = 'true'; res.reason = 'terminal reports sixel graphics geometry (XTSMGRAPHICS)'; return res; }
   if (s.termSeen) { res.depth = '256'; res.reason = 'XTVERSION answered by an unlisted terminal: ' + s.terminal; return res; }
+  const t = depthForType(s.typeName);
+  if (t.depth !== '16') { res.depth = t.depth; res.reason = t.why; return res; }
   res.reason = s.daSeen ? 'Device Attributes answered without a 24-bit signal' : s.rqssSeen ? 'DECRQSS answered without a color SGR' : 'no reply within ' + timeoutMs + ' ms';
   return res;
 }
@@ -158,5 +179,6 @@ export function probeColorDepth(term: TerminalIo, timeoutMs: number, now: Now): 
     sig = scan(buf);
   }
   if (sig.leftover) term.unget(sig.leftover);
+  sig.typeName = term.terminalName();
   return decide(sig, timeoutMs);
 }

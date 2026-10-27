@@ -66,7 +66,8 @@ export class FakeTerminal implements TerminalIo {
   utf8(): boolean { return false; }
   cterm = 0;
   ctermVersion(): number { return this.cterm; }
-  terminalName(): string { return 'fake'; }
+  name = 'fake';
+  terminalName(): string { return this.name; }
   mouseOn(): void { this.mouse = true; }
   mouseOff(): void { this.mouse = false; }
   addHotspot(cmd: string, x0: number, x1: number, y: number): void { this.hotspots.push({ cmd: cmd, x0: x0, x1: x1, y: y }); }

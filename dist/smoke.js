@@ -79,6 +79,7 @@
         this.maxReads = 2e5;
         this.reads = 0;
         this.cterm = 0;
+        this.name = "fake";
       }
       FakeTerminal2.prototype.write = function(s) {
         this.out.push(s);
@@ -130,7 +131,7 @@
         return this.cterm;
       };
       FakeTerminal2.prototype.terminalName = function() {
-        return "fake";
+        return this.name;
       };
       FakeTerminal2.prototype.mouseOn = function() {
         this.mouse = true;
@@ -1107,10 +1108,11 @@
   }
 
   // build/probe/termprobe.js
-  var QUERIES = "\x1B[>q\x1B[38;2;1;2;3m\x1BP$qm\x1B\\\x1B[0m\x1B[?2;1S\x1B[c";
+  var CONCEAL = "\x1B[0;8;30;40m";
+  var QUERIES = "\x1B[>q" + CONCEAL + "\x1B[38;2;1;2;3m\x1BP$qm\x1B\\\x1B[?2;1S\x1B[c";
   var CTDA_QUERY = "\x1B[<c";
   function blank() {
-    return { terminal: "", termSeen: false, rqss: "", rqssSeen: false, graphics: false, daSeen: false, da1: "", ctermOK: false, ctermMajor: 0, ctermMinor: 0, ctdaSeen: false, ctda: "", replies: 0, leftover: "" };
+    return { terminal: "", termSeen: false, rqss: "", rqssSeen: false, graphics: false, daSeen: false, da1: "", ctermOK: false, ctermMajor: 0, ctermMinor: 0, ctdaSeen: false, ctda: "", replies: 0, leftover: "", typeName: "" };
   }
   var CTERM_SIG = "67;84;101;114;109";
   function scan(buf) {
@@ -1201,6 +1203,14 @@
     }
     return { depth: "16", why: "" };
   }
+  function depthForType(name) {
+    var n = name.toLowerCase();
+    if (n.indexOf("truecolor") >= 0 || n.indexOf("direct") >= 0 || n.indexOf("24bit") >= 0)
+      return { depth: "true", why: "terminal type " + name };
+    if (n.indexOf("256") >= 0)
+      return { depth: "256", why: "terminal type " + name };
+    return { depth: "16", why: "" };
+  }
   function hasAttr(list, attr) {
     var parts = list.split(";");
     for (var i = 0; i < parts.length; i++)
@@ -1263,6 +1273,12 @@
       res.reason = "XTVERSION answered by an unlisted terminal: " + s.terminal;
       return res;
     }
+    var t = depthForType(s.typeName);
+    if (t.depth !== "16") {
+      res.depth = t.depth;
+      res.reason = t.why;
+      return res;
+    }
     res.reason = s.daSeen ? "Device Attributes answered without a 24-bit signal" : s.rqssSeen ? "DECRQSS answered without a color SGR" : "no reply within " + timeoutMs + " ms";
     return res;
   }
@@ -1293,6 +1309,7 @@
     }
     if (sig.leftover)
       term.unget(sig.leftover);
+    sig.typeName = term.terminalName();
     return decide(sig, timeoutMs);
   }
 
@@ -3271,6 +3288,8 @@
         this.touched = true;
         if (this.mode === "success" || this.mode === "handoff")
           return;
+        if (key === "Delete")
+          key = "Backspace";
         if (this.panel)
           this.panelKey(key);
         else
@@ -3464,22 +3483,40 @@
       g.text(right - 1 - info.length - host.length, rows - 2, info, 8);
       g.text(right - 1 - host.length, rows - 2, host, 11);
     }
+    var bi = bar.length - 1;
+    var labels = [];
+    var sum = 0;
+    for (var i = 0; i < bi; i++) {
+      var l = bar[i].label;
+      labels.push(l);
+      sum += l.length;
+    }
+    var handle = decoded(core.handle, st);
+    var pad = 1, gap = 1;
+    var width = function() {
+      return sum + labels.length * 2 * pad + Math.max(0, labels.length - 1) * gap;
+    };
+    var room = function() {
+      return right - 1 - (handle.length + 8) - 1 - left;
+    };
+    var tries = [[1, 0], [0, 1], [0, 0]];
+    for (var k = 0; k < tries.length && width() > room(); k++) {
+      pad = tries[k][0];
+      gap = tries[k][1];
+    }
+    if (width() > room())
+      handle = handle.substr(0, Math.max(0, handle.length - (width() - room())));
     var x2 = left;
-    var badgeW = bar[bar.length - 1] ? bar[bar.length - 1].label.length + 2 : 0;
-    for (var i = 0; i < bar.length - 1; i++) {
-      var item = bar[i];
-      var lab = " " + item.label + " ";
-      if (x2 + lab.length > right - badgeW - 1)
-        break;
+    for (var i = 0; i < bi; i++) {
+      var lab = pad ? " " + labels[i] + " " : labels[i];
       var on = !p && i === core.sel;
       g.text(x2, rows - 1, lab, on ? skin.hiFg : p ? 8 : skin.barFg, on ? skin.hiBg : 0);
       hot.push({ x0: x2, x1: x2 + lab.length, y: rows - 1, bar: i });
-      x2 += lab.length + 1;
+      x2 += lab.length + gap;
     }
-    var bi = bar.length - 1;
-    var bx = right - 1 - (core.handle.length + 8), on2 = !p && core.sel === bi;
+    var bx = right - 1 - (handle.length + 8), on2 = !p && core.sel === bi;
     g.text(bx, rows - 1, " sysop ", on2 ? skin.hiFg : 8, on2 ? skin.hiBg : 0);
-    g.text(bx + 7, rows - 1, decoded(core.handle, st) + " ", on2 ? skin.hiFg : 10, on2 ? skin.hiBg : 0);
+    g.text(bx + 7, rows - 1, handle + " ", on2 ? skin.hiFg : 10, on2 ? skin.hiBg : 0);
     hot.push({ x0: bx, x1: right - 1, y: rows - 1, bar: bi });
     if (p) {
       st.cursor = null;
@@ -4225,6 +4262,7 @@
     if (probed)
       s.resize(probed);
     var key = s.artStage();
+    rt.term.write("\x1B[" + s.size.rows + ";1H" + CONCEAL);
     s.probeColor();
     s.probeDepth();
     s.probeAudio();

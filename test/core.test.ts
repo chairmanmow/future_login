@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { LoginCore } from '../src/core/login';
+import { drawChrome } from '../src/chrome/chrome';
+import { Grid } from '../src/render/grid';
 import { createFakeRuntime } from '../src/runtime/fake';
 import { selectView } from '../src/select/selector';
 import { createViews } from '../src/views/all';
@@ -166,5 +168,36 @@ describe('std', () => {
     expect(distance('nightowi', 'nightowl')).toBe(1);
     expect(wrap('one two three four', 9)).toEqual(['one two', 'three', 'four']);
     expect(maskEmail('nightowl@example.net')).toBe('n******l@example.net');
+  });
+});
+
+describe('the bar fits', () => {
+  it('draws every item the arrows can reach, with sound, guest and a long handle', () => {
+    const rt = createFakeRuntime();
+    rt.accounts.guest = true;
+    const core = new LoginCore(rt, { sysopHandle: 'ch41rm4nm0w', allowGuest: true });
+    core.audio = { supported: () => true, muted: () => false, toggle: () => { /* nothing */ } };
+    const n = core.bar().length;
+    expect(n).toBe(8);
+    const g = new Grid(80, 24);
+    const st = { tier: 'full' as const, t: 5, blink: false, rng: () => 0, cursor: null };
+    const hot = drawChrome(g, core, { fg: 7, bg: 0, title: 15, hiFg: 0, hiBg: 7, barFg: 15 }, st);
+    const seen: { [i: number]: boolean } = {};
+    for (let i = 0; i < hot.length; i++) if (hot[i]!.bar !== undefined) { expect(hot[i]!.x1).toBeLessThanOrEqual(80); seen[hot[i]!.bar as number] = true; }
+    for (let i = 0; i < n; i++) expect(seen[i]).toBe(true);
+    // every selection highlights something on the bar row
+    for (let sel = 1; sel < n; sel++) {
+      core.sel = sel;
+      const g2 = new Grid(80, 24);
+      drawChrome(g2, core, { fg: 7, bg: 0, title: 15, hiFg: 0, hiBg: 7, barFg: 15 }, st);
+      let lit = 0;
+      for (let x = 0; x < 80; x++) if (g2.cell(x, 23).bg === 7) lit++;
+      expect(lit).toBeGreaterThan(2);
+    }
+  });
+  it('the Delete key erases like Backspace', () => {
+    const core = new LoginCore(createFakeRuntime());
+    core.input('a'); core.input('b'); core.input('Delete');
+    expect(core.field).toBe('a');
   });
 });

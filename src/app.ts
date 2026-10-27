@@ -8,7 +8,7 @@ import { Grid } from './render/grid';
 import { Writer } from './render/writer';
 import { parseArt, Art } from './render/art';
 import { probeSize } from './probe/size';
-import { probeColorDepth, ProbeResult } from './probe/termprobe';
+import { probeColorDepth, ProbeResult, CONCEAL } from './probe/termprobe';
 import { probe3d, may3dbbs, supportsTextLayers, depthTableWire, defineTextLayerSeq, selectTextLayerSeq, Version3d } from './probe/depth3d';
 import { Player, detectSink, readCacheList, filesFor, FILE_CAP } from './audio/player';
 import { DEFAULT_SOUNDS } from './audio/apc';
@@ -561,6 +561,9 @@ export function runSession(rt: Runtime, cfg: AppConfig, views: View[], hooks?: S
   const probed = probeSize(rt.term, 1500, s.clockNow);
   if (probed) s.resize(probed);
   const key = s.artStage();
+  // the probes' own text, on a terminal that prints what it does not know,
+  // lands concealed on the bottom row rather than wrapping the art away
+  rt.term.write('\x1b[' + s.size.rows + ';1H' + CONCEAL);
   s.probeColor();
   s.probeDepth();
   s.probeAudio();

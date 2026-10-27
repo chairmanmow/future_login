@@ -437,6 +437,8 @@ export class LoginCore {
   input(key: string): void {
     this.lastKeyAt = this.now(); this.touched = true;
     if (this.mode === 'success' || this.mode === 'handoff') return;
+    // Mac Terminal, PuTTY and most xterms send DEL for the backspace key
+    if (key === 'Delete') key = 'Backspace';
     if (this.panel) this.panelKey(key); else this.homeKey(key);
   }
 

@@ -72,3 +72,30 @@ describe('link re-probe', () => {
     expect(dead.res.tier).toBe('static');
   });
 });
+
+describe('terminal type as a color signal', () => {
+  it('lifts a terminal that answers only DA1 by the type it negotiated', () => {
+    const rt = createFakeRuntime();
+    rt.term.pending = '\x1b[?1;2c';
+    rt.term.name = 'xterm-256color';
+    const r = probeColorDepth(rt.term, 200, () => rt.clock.now());
+    expect(r.depth).toBe('256');
+    expect(r.reason).toContain('xterm-256color');
+    rt.term.pending = '\x1b[?1;2c'; rt.term.name = 'VT100';
+    expect(probeColorDepth(rt.term, 200, () => rt.clock.now()).depth).toBe('16');
+    rt.term.pending = '\x1b[?1;2c'; rt.term.name = 'xterm-direct';
+    expect(probeColorDepth(rt.term, 200, () => rt.clock.now()).depth).toBe('true');
+  });
+  it('a byte-stream answer outranks the type', () => {
+    const s = scan('\x1bP1$r0;38;5;23m\x1b\\');
+    s.typeName = 'xterm-direct';
+    expect(decide(s, 400).depth).toBe('256');
+  });
+  it('the burst conceals its own text and never resets attributes mid-way', () => {
+    const rt = createFakeRuntime();
+    probeColorDepth(rt.term, 50, () => rt.clock.now());
+    const w = rt.term.out.join('');
+    expect(w.indexOf('\x1b[0;8;30;40m')).toBeLessThan(w.indexOf('\x1bP$qm'));
+    expect(w).not.toContain('\x1b[0m');
+  });
+});
