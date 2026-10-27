@@ -18,9 +18,17 @@ export type FxKind =
   | 'rackpower'  // Stack: relay, fans ramp, a disk spins up, the ready beep
   | 'launch'     // Orbit: a rumble swells; telemetry chirps
   | 'splash'     // Pond: a splash, then drips
-  | 'neonflicker'; // Neon Rain: the sign stutters on, then buzzes
+  | 'neonflicker' // Neon Rain: the sign stutters on, then buzzes
+  | 'foghorn'    // Lighthouse: a long low horn over the sea
+  | 'dialring'   // Switchboard: a rotary dial winds and returns, then the ring
+  | 'projector'  // Marquee: the motor comes up to speed, the film starts to clatter
+  | 'arrival'    // Platform: a three-note chime, then the brakes hiss
+  | 'shutter'    // Darkroom: mirror up, shutter, mirror down
+  | 'match'      // Campfire: a scratch, the head flares, it settles to a crackle
+  | 'thunder'    // Storm: a crack, then the roll
+  | 'teletype';  // Newsroom: a burst of printing, the carriage returns, the bell
 
-export const FX_KINDS: FxKind[] = ['modem', 'post', 'door', 'flapboard', 'vaultdoor', 'tuning', 'coin', 'rackpower', 'launch', 'splash', 'neonflicker'];
+export const FX_KINDS: FxKind[] = ['modem', 'post', 'door', 'flapboard', 'vaultdoor', 'tuning', 'coin', 'rackpower', 'launch', 'splash', 'neonflicker', 'foghorn', 'dialring', 'projector', 'arrival', 'shutter', 'match', 'thunder', 'teletype'];
 
 const R = AMBIENT_RATE;
 const DTMF: number[][] = [[941, 1336], [697, 1209], [697, 1336], [697, 1477], [770, 1209], [770, 1336], [770, 1477], [852, 1209], [852, 1336], [852, 1477]];
@@ -64,6 +72,24 @@ export function fxWav(kind: FxKind, rng: () => number): string {
     case 'launch': seconds = 2.6; break;
     case 'splash': seconds = 1.8; ping(0.6, 2200, 0.06, 0.3); ping(0.95, 1800, 0.06, 0.3); ping(1.3, 2600, 0.06, 0.28); break;
     case 'neonflicker': seconds = 2.0; break;
+    case 'foghorn': seconds = 2.6; break;
+    case 'dialring': {
+      seconds = 2.8;
+      for (let t = 0.05; t < 0.5; t += 0.045) ping(t, 2400, 0.003, 0.3);           // winding the dial
+      for (let t = 0.65; t < 1.25; t += 0.1) ping(t, 1800, 0.004, 0.45);            // the pulses on the way back
+      break;
+    }
+    case 'projector': seconds = 2.4; for (let t = 0.9; t < 2.4; t += 1 / 24) ping(t, 2200 + rng() * 600, 0.003, 0.12 + 0.18 * ramp(t, 0.9, 1.8)); break;
+    case 'arrival': seconds = 2.2; ping(0.05, 784, 0.3, 0.35); ping(0.35, 659, 0.3, 0.33); ping(0.65, 523, 0.45, 0.3); break;
+    case 'shutter': seconds = 1.1; ping(0.02, 3200, 0.004, 0.6); ping(0.03, 900, 0.01, 0.4, 'sq'); ping(0.3, 3400, 0.004, 0.5); ping(0.31, 700, 0.01, 0.35, 'sq'); break;
+    case 'match': seconds = 1.8; for (let t = 0.7; t < 1.8; t += 0.07) if (rng() < 0.6) ping(t, 3000 + rng() * 2000, 0.003, 0.15 + rng() * 0.2, 'sq'); break;
+    case 'thunder': seconds = 3.2; break;
+    case 'teletype': {
+      seconds = 2.1;
+      for (let t = 0.05; t < 1.3; t += 0.08) ping(t, 1800 + rng() * 1200, 0.003, 0.45, 'sq');
+      ping(1.55, 2637, 0.3, 0.4);
+      break;
+    }
     default: break;
   }
   q.sort(function (a, b) { return a.at - b.at; });
@@ -151,6 +177,54 @@ export function fxWav(kind: FxKind, rng: () => number): string {
         const buzz = (sine(120, i) + sine(240, i) * 0.5 + sine(360, i) * 0.3) * 0.2;
         v = on ? buzz * (t < 1.1 ? 1 : 0.6 + 0.4 * ramp(t, 1.1, 1.5)) : 0;
         if (t < 1.1 && rng() < 0.01) v += (rng() - 0.5) * 0.8;
+        break;
+      }
+      case 'foghorn': {
+        const env = ramp(t, 0.1, 0.5) * (1 - ramp(t, 1.9, 2.5));
+        const vib = 1 + 0.004 * sine(5, i);
+        v = (Math.sin(TWO_PI * 110 * vib * t) * 0.3 + Math.sin(TWO_PI * 165 * vib * t) * 0.16 + Math.sin(TWO_PI * 220 * t) * 0.06) * env;
+        brown += (white - brown) * 0.03; v += brown * 3;
+        break;
+      }
+      case 'dialring': {
+        v = pings(live, i);
+        if (between(t, 1.5, 2.1) || between(t, 2.3, 2.8)) v += (sine(440, i) + sine(480, i)) * 0.16;
+        break;
+      }
+      case 'projector': {
+        lp += (white - lp) * 0.5;
+        const speed = ramp(t, 0, 1.4);
+        const motor = Math.sin(TWO_PI * (20 + 40 * speed) * t);
+        v = motor * 0.12 * speed + lp * 0.06 * speed + pings(live, i);
+        break;
+      }
+      case 'arrival': {
+        v = pings(live, i);
+        if (t >= 1.0) { lp += (white - lp) * 0.4; v += lp * 0.35 * Math.exp(-(t - 1.0) / 0.5); }
+        break;
+      }
+      case 'shutter': {
+        v = pings(live, i);
+        if (between(t, 0.06, 0.28)) { lp += (white - lp) * 0.3; v += lp * 0.06; }
+        break;
+      }
+      case 'match': {
+        if (t < 0.25) { lp += (white - lp) * 0.85; v = lp * 0.5 * ramp(t, 0, 0.2); }
+        else if (t < 0.75) { lp += (white - lp) * 0.12; v = lp * 0.9 * Math.sin(Math.PI * ramp(t, 0.25, 0.75)); }
+        else { brown += (white - brown) * 0.05; v = brown * 4; }
+        v += pings(live, i);
+        break;
+      }
+      case 'thunder': {
+        if (between(t, 0.1, 0.16)) v = white * 0.9 * (1 - ramp(t, 0.1, 0.16));
+        brown += (white - brown) * 0.01;
+        const roll = ramp(t, 0.12, 0.6) * (1 - ramp(t, 1.6, 3.2)) * (0.7 + 0.3 * sine(2.3, i) * sine(1.1, i));
+        v += brown * 14 * roll;
+        break;
+      }
+      case 'teletype': {
+        v = pings(live, i) + sine(100, i) * 0.04;
+        if (between(t, 1.35, 1.5)) { lp += (white - lp) * 0.6; v += lp * 0.3; }
         break;
       }
       default: break;

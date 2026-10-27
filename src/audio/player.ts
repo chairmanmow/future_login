@@ -23,6 +23,7 @@ import {
   Tone, AmbientKind, FX_CHANNEL, AMBIENT_CHANNEL, AMBIENT_SLOT, PROBE_SLOT, FILE_SLOT,
 } from './apc';
 import { fxWav, FxKind } from './fx';
+import { tuneFor, tuneWav, Tune } from './tunes';
 
 export type SinkKind = 'none' | 'syncterm' | 'apc';
 
@@ -72,12 +73,15 @@ export function readCacheList(term: TerminalIo, now: Now): string {
 
 export interface SoundFile { role: string; name: string; data: string; md5: string }
 
+/** The wire name of a view's synthesized bed: a tune where one is written, else the sketch. */
+export function bedName(kind: AmbientKind): string { return (tuneFor(kind) ? 'fl-tune-' : 'fl-bed-') + kind + '.wav'; }
+
 /** The events a view may back with a file. */
 export const EVENT_ROLES = ['key', 'back', 'found', 'notfound', 'badpass', 'locked', 'success', 'panel', 'panelclose', 'invalid', 'accepted', 'sent', 'new'];
 const EXTS = ['wav', 'ogg', 'flac', 'mp3'];
 
 /** Upload caps per tier, raw bytes per file; a bigger file is left to the fallback. */
-export const FILE_CAP: { [t: string]: number } = { full: 1500000, lite: 100000, static: 0 };
+export const FILE_CAP: { [t: string]: number } = { full: 1500000, lite: 200000, static: 0 };
 
 /** A view's files from the source: intro, loop and events, common/ behind the view's own. */
 export function filesFor(src: SoundSource, viewId: string, hash: (s: string) => string, cap: number): SoundFile[] {
@@ -107,6 +111,7 @@ export class Player {
   private isMuted: boolean;
   private ambientKind: AmbientKind = 'none';
   private ambientUploaded: { [k: string]: boolean } = {};
+  private ambientSeconds: { [k: string]: number } = {};
   private cached: { [name: string]: string } = {};
   /** Files staged for this view, by role, once their upload has been sent. */
   private ready: { [role: string]: string } = {};
@@ -145,6 +150,9 @@ export class Player {
     this.loopWanted = false;
     this.pumpGapMs = tier === 'full' ? 300 : 700;
     if (!this.supported()) return 0;
+    // the view is changing: nothing of the old one plays on while the new files travel
+    this.term.write(apcFlush(FX_CHANNEL));
+    this.stopBed();
     let sent = 0;
     for (let i = 0; i < files.length; i++) {
       const f = files[i] as SoundFile;
@@ -248,7 +256,7 @@ export class Player {
     if (!this.supported()) return 0;
     if (kind === 'none') { this.stopBed(); return 0; }
     if (this.isMuted) return 0;
-    if (this.ready['loop']) { this.startLoop(); return 0; }
+    if (this.ready['loop']) { if (this.loopName !== this.ready['loop']) this.startLoop(); return 0; }
     if (this.queuedRole('loop')) return 0;
     return this.startAmbient(kind);
   }
@@ -263,10 +271,15 @@ export class Player {
   }
 
   private startAmbient(kind: AmbientKind): number {
-    const name = 'fl-bed-' + kind + '.wav';
-    let s = '';
-    if (!this.ambientUploaded[kind] && !this.cached[name]) { s += apcStore(name, base64(ambientWav(kind, Player.AMBIENT_SECONDS, this.rng))); this.ambientUploaded[kind] = true; }
-    this.beginBed(name, Player.AMBIENT_SECONDS, s);
+    const name = bedName(kind);
+    let s = '', seconds = Player.AMBIENT_SECONDS;
+    if (!this.ambientUploaded[kind] && !this.cached[name]) {
+      const tune = tuneFor(kind);
+      const wav = tune ? tuneWav(tune, this.rng) : ambientWav(kind, Player.AMBIENT_SECONDS, this.rng);
+      seconds = wavSeconds(wav) || seconds;
+      s += apcStore(name, base64(wav)); this.ambientUploaded[kind] = true; this.ambientSeconds[kind] = seconds;
+    } else seconds = this.ambientSeconds[kind] || (tuneFor(kind) ? wavSeconds(tuneWav(tuneFor(kind) as Tune, this.rng)) : seconds);
+    this.beginBed(name, seconds, s);
     return s.length;
   }
 

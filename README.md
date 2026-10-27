@@ -8,8 +8,9 @@ calls look the same.
 
 - A logon ANSI, held until a key. A letter typed at the art carries into the
   name field.
-- One of eleven views: Classic, Cold Start, Doorman, Departures, Vault,
-  Tuner, High Score, Stack, Orbit, Pond, Neon Rain. Picked at random by
+- One of nineteen views: Classic, Cold Start, Doorman, Departures, Vault,
+  Tuner, High Score, Stack, Orbit, Pond, Neon Rain, Lighthouse, Switchboard,
+  Marquee, Platform, Darkroom, Campfire, Storm, Newsroom. Picked at random by
   weight, filtered by the caller's link speed and screen size, never the one
   this address saw last.
 - The same way out on every view: a choice bar (Sign in, New here, Can't get
@@ -35,10 +36,15 @@ calls look the same.
   through the terminal's APC audio when it answers the probe; on the 3dBBS
   client the views separate into depth layers.
 - Sound per view: a startup effect once the art melts away (a modem
-  handshake for Classic, a vault door for Vault...) and a bed that loops
-  under the view. Real recordings go in `sounds/<view>/` (see the README
-  there) and are cached in the terminal across calls; a view with no file
-  plays a synthesized sketch of the same sound.
+  handshake for Classic, a doorbell for Doorman, thunder for Storm...) and
+  something that loops under the view: a chip tune for most (the Tetris
+  tune in the arcade, a waltz on the Classic terminal, elevator bossa for the
+  Doorman, Grieg in the Vault, the Blue Danube in Orbit), a recording where
+  the place has its own sound (the departures hall, rain on the neon, the
+  pond, the campfire, the storm). Files live in `sounds/<view>/` (see the
+  README there), tunes are rendered from `src/audio/tunes.ts` by
+  `npm run tunes`, everything is cached in the terminal across calls, and a
+  view with no file synthesizes the same thing on the spot.
 - No bright backgrounds, ever. Art that uses them is converted on load.
 
 ## Layout

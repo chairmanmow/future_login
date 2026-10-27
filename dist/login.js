@@ -1614,6 +1614,7 @@
   var SHADE_M = "\xB1";
   var SHADE_D = "\xB2";
   var DOT = "\xFA";
+  var BULLET = "\xF9";
   var SQUARE = "\xFE";
   var TRI_DOWN = "";
   var TRI_RIGHT = "";
@@ -1656,15 +1657,15 @@
           this.amb[i] = 0;
         }
       };
-      Grid2.prototype.inside = function(x, y) {
-        return x >= 0 && y >= 0 && x < this.cols && y < this.rows;
+      Grid2.prototype.inside = function(x2, y) {
+        return x2 >= 0 && y >= 0 && x2 < this.cols && y < this.rows;
       };
-      Grid2.prototype.put = function(x, y, ch, fg, bg) {
-        x = Math.round(x);
+      Grid2.prototype.put = function(x2, y, ch, fg, bg) {
+        x2 = Math.round(x2);
         y = Math.round(y);
-        if (x < 0 || y < 0 || x >= this.cols || y >= this.rows)
+        if (x2 < 0 || y < 0 || x2 >= this.cols || y >= this.rows)
           return;
-        var i = y * this.cols + x;
+        var i = y * this.cols + x2;
         this.ch[i] = ch;
         if (fg !== void 0 && fg !== null)
           this.fg[i] = fg;
@@ -1675,35 +1676,35 @@
         this.layer[i] = this.curLayer;
         this.amb[i] = this.curAmbient ? 1 : 0;
       };
-      Grid2.prototype.text = function(x, y, s, fg, bg) {
+      Grid2.prototype.text = function(x2, y, s, fg, bg) {
         for (var k = 0; k < s.length; k++)
-          this.put(x + k, y, s.charAt(k), fg, bg);
+          this.put(x2 + k, y, s.charAt(k), fg, bg);
       };
       Grid2.prototype.center = function(y, s, fg, bg) {
         this.text(Math.floor((this.cols - s.length) / 2), y, s, fg, bg);
       };
-      Grid2.prototype.fill = function(x, y, w, h, ch, fg, bg) {
+      Grid2.prototype.fill = function(x2, y, w, h, ch, fg, bg) {
         for (var j = 0; j < h; j++)
           for (var i = 0; i < w; i++)
-            this.put(x + i, y + j, ch, fg, bg);
+            this.put(x2 + i, y + j, ch, fg, bg);
       };
-      Grid2.prototype.box = function(x, y, w, h, fg, bg, dbl) {
+      Grid2.prototype.box = function(x2, y, w, h, fg, bg, dbl) {
         var k = dbl ? BOX_DOUBLE : BOX_SINGLE;
         for (var i = 1; i < w - 1; i++) {
-          this.put(x + i, y, k.charAt(4), fg, bg);
-          this.put(x + i, y + h - 1, k.charAt(4), fg, bg);
+          this.put(x2 + i, y, k.charAt(4), fg, bg);
+          this.put(x2 + i, y + h - 1, k.charAt(4), fg, bg);
         }
         for (var j = 1; j < h - 1; j++) {
-          this.put(x, y + j, k.charAt(5), fg, bg);
-          this.put(x + w - 1, y + j, k.charAt(5), fg, bg);
+          this.put(x2, y + j, k.charAt(5), fg, bg);
+          this.put(x2 + w - 1, y + j, k.charAt(5), fg, bg);
         }
-        this.put(x, y, k.charAt(0), fg, bg);
-        this.put(x + w - 1, y, k.charAt(1), fg, bg);
-        this.put(x, y + h - 1, k.charAt(2), fg, bg);
-        this.put(x + w - 1, y + h - 1, k.charAt(3), fg, bg);
+        this.put(x2, y, k.charAt(0), fg, bg);
+        this.put(x2 + w - 1, y, k.charAt(1), fg, bg);
+        this.put(x2, y + h - 1, k.charAt(2), fg, bg);
+        this.put(x2 + w - 1, y + h - 1, k.charAt(3), fg, bg);
       };
-      Grid2.prototype.cell = function(x, y) {
-        var i = y * this.cols + x;
+      Grid2.prototype.cell = function(x2, y) {
+        var i = y * this.cols + x2;
         return { ch: this.ch[i], fg: this.fg[i], bg: this.bg[i], layer: this.layer[i] };
       };
       Grid2.prototype.copyFrom = function(o) {
@@ -1719,12 +1720,12 @@
       };
       Grid2.prototype.blit = function(src, ox, oy) {
         for (var y = 0; y < src.rows; y++)
-          for (var x = 0; x < src.cols; x++) {
-            var i = y * src.cols + x;
+          for (var x2 = 0; x2 < src.cols; x2++) {
+            var i = y * src.cols + x2;
             var b = src.bg[i];
             if (b < 0)
               continue;
-            var tx = ox + x, ty = oy + y;
+            var tx = ox + x2, ty = oy + y;
             if (tx < 0 || ty < 0 || tx >= this.cols || ty >= this.rows)
               continue;
             var j = ty * this.cols + tx;
@@ -1778,26 +1779,26 @@
   }
   function hsv(h, s, v) {
     h = (h % 360 + 360) % 360;
-    var c = v * s, x = c * (1 - Math.abs(h / 60 % 2 - 1)), m = v - c;
+    var c = v * s, x2 = c * (1 - Math.abs(h / 60 % 2 - 1)), m = v - c;
     var r = 0, g = 0, b = 0;
     if (h < 60) {
       r = c;
-      g = x;
+      g = x2;
     } else if (h < 120) {
-      r = x;
+      r = x2;
       g = c;
     } else if (h < 180) {
       g = c;
-      b = x;
+      b = x2;
     } else if (h < 240) {
-      g = x;
+      g = x2;
       b = c;
     } else if (h < 300) {
-      r = x;
+      r = x2;
       b = c;
     } else {
       r = c;
-      b = x;
+      b = x2;
     }
     return rgb((r + m) * 255, (g + m) * 255, (b + m) * 255);
   }
@@ -1931,10 +1932,10 @@
           this.cursorShown = false;
         }
         for (var y = 0; y < g.rows; y++) {
-          for (var x = 0; x < g.cols; x++) {
-            if (y === g.rows - 1 && x === g.cols - 1)
+          for (var x2 = 0; x2 < g.cols; x2++) {
+            if (y === g.rows - 1 && x2 === g.cols - 1)
               continue;
-            var i = y * g.cols + x;
+            var i = y * g.cols + x2;
             var ch = g.ch[i], fg = g.fg[i], bg = g.bg[i], layer = this.layersEnabled ? g.layer[i] : 0;
             if (prev.ch[i] === ch && this.same(prev.fg[i], fg, false) && this.same(prev.bg[i], bg, true) && prev.layer[i] === layer) {
               continue;
@@ -1948,8 +1949,8 @@
               continue;
             }
             var s = "";
-            if (this.cx !== x || this.cy !== y)
-              s += "\x1B[" + (y + 1) + ";" + (x + 1) + "H";
+            if (this.cx !== x2 || this.cy !== y)
+              s += "\x1B[" + (y + 1) + ";" + (x2 + 1) + "H";
             if (layer !== this.curLayer) {
               s += "\x1B[=" + layer + "z";
               this.curLayer = layer;
@@ -1965,7 +1966,7 @@
             prev.fg[i] = fg;
             prev.bg[i] = bg;
             prev.layer[i] = layer;
-            this.cx = x + 1;
+            this.cx = x2 + 1;
             this.cy = y;
             if (this.cx >= g.cols) {
               this.cx = -1;
@@ -2062,9 +2063,9 @@
     }
     return { code: code, fg: fg, bg: bg - 8 };
   }
-  function stamp(g, x, y, code, fg, bg) {
+  function stamp(g, x2, y, code, fg, bg) {
     var c = deIce(code, fg, bg);
-    g.put(x, y, String.fromCharCode(c.code), c.fg, c.bg);
+    g.put(x2, y, String.fromCharCode(c.code), c.fg, c.bg);
   }
   function parseBin(data, cols) {
     var n = Math.floor(data.length / 2);
@@ -2079,7 +2080,7 @@
   function parseAnsi(data, cols, maxRows) {
     var rows = Math.max(1, maxRows);
     var g = new Grid(cols, rows);
-    var x = 0, y = 0, fg = 7, bg = 0, bold = false, blink2 = false, sx = 0, sy = 0, used = 1;
+    var x2 = 0, y = 0, fg = 7, bg = 0, bold = false, blink2 = false, sx = 0, sy = 0, used = 1;
     var attrFg = function() {
       return fg + (bold ? 8 : 0);
     };
@@ -2089,7 +2090,7 @@
     var i = 0;
     var len = data.length;
     var newline = function() {
-      x = 0;
+      x2 = 0;
       y++;
     };
     while (i < len) {
@@ -2146,35 +2147,35 @@
             y = Math.min(rows - 1, y + p0);
             break;
           case "C":
-            x = Math.min(cols - 1, x + p0);
+            x2 = Math.min(cols - 1, x2 + p0);
             break;
           case "D":
-            x = Math.max(0, x - p0);
+            x2 = Math.max(0, x2 - p0);
             break;
           case "H":
           case "f": {
             var r = p0, cc = isNaN(p[1]) ? 1 : p[1];
             y = Math.max(0, r - 1);
-            x = Math.max(0, cc - 1);
+            x2 = Math.max(0, cc - 1);
             break;
           }
           case "J":
             if (p0 === 2 || p[0] === 2) {
               g.clear(0);
-              x = 0;
+              x2 = 0;
               y = 0;
             }
             break;
           case "K":
-            for (var k = x; k < cols; k++)
+            for (var k = x2; k < cols; k++)
               g.put(k, y, " ", 7, 0);
             break;
           case "s":
-            sx = x;
+            sx = x2;
             sy = y;
             break;
           case "u":
-            x = sx;
+            x2 = sx;
             y = sy;
             break;
           default:
@@ -2185,7 +2186,7 @@
       }
       i++;
       if (c === 13) {
-        x = 0;
+        x2 = 0;
         continue;
       }
       if (c === 10) {
@@ -2197,19 +2198,19 @@
       if (c === 26)
         break;
       if (c === 9) {
-        x = Math.min(cols - 1, (Math.floor(x / 8) + 1) * 8);
+        x2 = Math.min(cols - 1, (Math.floor(x2 / 8) + 1) * 8);
         continue;
       }
       if (c === 27)
         continue;
-      if (x >= cols) {
+      if (x2 >= cols) {
         newline();
         if (y >= rows)
           break;
       }
-      stamp(g, x, y, c, attrFg(), attrBg());
+      stamp(g, x2, y, c, attrFg(), attrBg());
       used = Math.max(used, y + 1);
-      x++;
+      x2++;
     }
     g.rows = Math.min(rows, Math.max(used, 1));
     var n = g.rows * g.cols;
@@ -2565,13 +2566,13 @@
   }
   function ambientWav(kind, seconds, rng) {
     var n = Math.floor(AMBIENT_RATE * seconds);
-    var R2 = AMBIENT_RATE;
+    var R3 = AMBIENT_RATE;
     var out = "";
     var lp = 0, lp2 = 0, brown = 0;
     var live = [];
     var queued = [];
     var queue = function(t2, f2, tau, amp, w) {
-      queued.push({ at: Math.floor(t2 * R2), f: f2, tau: tau, amp: amp, w: w });
+      queued.push({ at: Math.floor(t2 * R3), f: f2, tau: tau, amp: amp, w: w });
     };
     var PENT = [523, 587, 659, 784, 880, 1046, 1174];
     if (kind === "hum") {
@@ -2637,17 +2638,59 @@
       for (var k = 0; k < ts.length; k++)
         queue(ts[k], 55, 0.9, 1e-3);
     }
+    if (kind === "sea") {
+      var ts = times(rng, seconds, 1, 1);
+      for (var k = 0; k < ts.length; k++) {
+        queue(ts[k], 1500, 0.08, 0.1);
+        queue(ts[k] + 0.12, 1700, 0.1, 0.08);
+      }
+    }
+    if (kind === "office") {
+      var ts = times(rng, seconds, Math.round(seconds * 4), 0.08);
+      for (var k = 0; k < ts.length; k++)
+        queue(ts[k], 1800 + rng() * 900, 3e-3, 0.25);
+    }
+    if (kind === "platform") {
+      var ts = times(rng, seconds, 1, 1);
+      for (var k = 0; k < ts.length; k++) {
+        queue(ts[k], 880, 0.25, 0.06);
+        queue(ts[k] + 0.3, 660, 0.3, 0.06);
+      }
+    }
+    if (kind === "darkroom") {
+      var t = 0.2;
+      while (t < seconds - 0.1) {
+        queue(t, 1100 + rng() * 800, 0.05, 0.35);
+        queue(t + 0.03, 2400, 0.02, 0.15);
+        t += 0.7 + rng() * 0.6;
+      }
+    }
+    if (kind === "fire") {
+      var ts = times(rng, seconds, Math.round(seconds * 7), 0.04);
+      for (var k = 0; k < ts.length; k++)
+        queue(ts[k], 2500 + rng() * 2500, 2e-3 + rng() * 4e-3, 0.3 + rng() * 0.5, "sq");
+    }
+    if (kind === "storm") {
+      var ts = times(rng, seconds, 1, 1);
+      for (var k = 0; k < ts.length; k++)
+        queue(ts[k], 50, 0.9, 1e-3);
+    }
+    if (kind === "newsroom") {
+      var ts = times(rng, seconds, Math.round(seconds * 24), 0.02);
+      for (var k = 0; k < ts.length; k++)
+        queue(ts[k], 1500 + rng() * 1800, 2e-3, 0.25 + rng() * 0.2);
+    }
     queued.sort(function(a, b) {
       return a.at - b.at;
     });
     var nextQueued = 0;
-    var thunderAt = kind === "rain" && queued.length ? queued[0].at : -1;
+    var thunderAt = (kind === "rain" || kind === "storm") && queued.length ? queued[0].at : -1;
     var cricketAt = kind === "water" ? Math.floor(rng() * n * 0.5) : -1;
     for (var i = 0; i < n; i++) {
       while (nextQueued < queued.length && queued[nextQueued].at <= i)
         live.push(queued[nextQueued++]);
       var white = rng() * 2 - 1;
-      var t = i / R2;
+      var t = i / R3;
       var v = 0;
       switch (kind) {
         case "hum":
@@ -2694,7 +2737,7 @@
           lp2 += (lp - lp2) * 0.02;
           var swell = 0.6 + 0.4 * sine(0.3, i);
           var cricket = 0;
-          if (cricketAt >= 0 && i >= cricketAt && i < cricketAt + R2 * 1.2)
+          if (cricketAt >= 0 && i >= cricketAt && i < cricketAt + R3 * 1.2)
             cricket = sine(4200, i) * Math.max(0, sine(30, i)) * 0.07;
           v = lp2 * 6 * swell + cricket + pings(live, i);
           break;
@@ -2706,7 +2749,7 @@
             v += (rng() - 0.5) * 1.2;
           brown += (white - brown) * 0.015;
           if (thunderAt >= 0 && i >= thunderAt) {
-            var dt = (i - thunderAt) / R2;
+            var dt = (i - thunderAt) / R3;
             if (dt < 1.4)
               v += brown * 10 * Math.sin(Math.PI * dt / 1.4);
           }
@@ -2714,6 +2757,57 @@
           v += sine(120, i) * 0.05 * flicker;
           break;
         }
+        case "sea": {
+          brown += (white - brown) * 0.03;
+          lp += (white - lp) * 0.3;
+          var swell = 0.35 + 0.65 * Math.max(0, sine(0.25, i));
+          v = brown * 6 * swell + lp * 0.12 * swell + pings(live, i);
+          break;
+        }
+        case "office":
+          lp += (white - lp) * 0.06;
+          v = lp * 0.35 + sine(60, i) * 0.04 + pings(live, i);
+          break;
+        case "cinema": {
+          lp += (white - lp) * 0.5;
+          var sprocket = sine(24, i) > 0.6 ? 1 : 0.25;
+          var cricket = sine(4200, i) * Math.max(0, sine(28, i)) * (0.5 + 0.5 * sine(0.4, i)) * 0.07;
+          v = lp * 0.08 * sprocket + sine(48, i) * 0.05 + cricket;
+          break;
+        }
+        case "platform": {
+          lp += (white - lp) * 0.07;
+          lp2 += (white - lp2) * 3e-3;
+          brown += (white - brown) * 0.02;
+          var far = Math.max(0, sine(0.12, i));
+          v = lp * (0.25 + lp2 * 4) * 0.5 + brown * 5 * far * 0.6 + pings(live, i);
+          break;
+        }
+        case "darkroom":
+          lp += (white - lp) * 0.1;
+          v = lp * 0.18 + sine(50, i) * 0.07 + sine(100, i) * 0.03 + pings(live, i);
+          break;
+        case "fire":
+          brown += (white - brown) * 0.04;
+          lp += (white - lp) * 0.25;
+          v = brown * 5 * (0.7 + 0.3 * sine(0.5, i)) + lp * 0.1 + pings(live, i);
+          break;
+        case "storm": {
+          lp += (white - lp) * 0.3;
+          brown += (white - brown) * 0.012;
+          var gust = 0.5 + 0.5 * sine(0.2, i) * sine(0.33, i);
+          v = lp * 0.35 + brown * 12 * gust;
+          if (thunderAt >= 0 && i >= thunderAt) {
+            var dt = (i - thunderAt) / R3;
+            if (dt < 1.6)
+              v += brown * 10 * Math.sin(Math.PI * dt / 1.6);
+          }
+          break;
+        }
+        case "newsroom":
+          lp += (white - lp) * 0.15;
+          v = lp * 0.12 + sine(100, i) * 0.06 + pings(live, i);
+          break;
         default:
           break;
       }
@@ -2929,6 +3023,51 @@
       case "neonflicker":
         seconds = 2;
         break;
+      case "foghorn":
+        seconds = 2.6;
+        break;
+      case "dialring": {
+        seconds = 2.8;
+        for (var t = 0.05; t < 0.5; t += 0.045)
+          ping(t, 2400, 3e-3, 0.3);
+        for (var t = 0.65; t < 1.25; t += 0.1)
+          ping(t, 1800, 4e-3, 0.45);
+        break;
+      }
+      case "projector":
+        seconds = 2.4;
+        for (var t = 0.9; t < 2.4; t += 1 / 24)
+          ping(t, 2200 + rng() * 600, 3e-3, 0.12 + 0.18 * ramp(t, 0.9, 1.8));
+        break;
+      case "arrival":
+        seconds = 2.2;
+        ping(0.05, 784, 0.3, 0.35);
+        ping(0.35, 659, 0.3, 0.33);
+        ping(0.65, 523, 0.45, 0.3);
+        break;
+      case "shutter":
+        seconds = 1.1;
+        ping(0.02, 3200, 4e-3, 0.6);
+        ping(0.03, 900, 0.01, 0.4, "sq");
+        ping(0.3, 3400, 4e-3, 0.5);
+        ping(0.31, 700, 0.01, 0.35, "sq");
+        break;
+      case "match":
+        seconds = 1.8;
+        for (var t = 0.7; t < 1.8; t += 0.07)
+          if (rng() < 0.6)
+            ping(t, 3e3 + rng() * 2e3, 3e-3, 0.15 + rng() * 0.2, "sq");
+        break;
+      case "thunder":
+        seconds = 3.2;
+        break;
+      case "teletype": {
+        seconds = 2.1;
+        for (var t = 0.05; t < 1.3; t += 0.08)
+          ping(t, 1800 + rng() * 1200, 3e-3, 0.45, "sq");
+        ping(1.55, 2637, 0.3, 0.4);
+        break;
+      }
       default:
         break;
     }
@@ -3058,6 +3197,73 @@
             v += (rng() - 0.5) * 0.8;
           break;
         }
+        case "foghorn": {
+          var env = ramp(t, 0.1, 0.5) * (1 - ramp(t, 1.9, 2.5));
+          var vib = 1 + 4e-3 * sine(5, i);
+          v = (Math.sin(TWO_PI * 110 * vib * t) * 0.3 + Math.sin(TWO_PI * 165 * vib * t) * 0.16 + Math.sin(TWO_PI * 220 * t) * 0.06) * env;
+          brown += (white - brown) * 0.03;
+          v += brown * 3;
+          break;
+        }
+        case "dialring": {
+          v = pings(live, i);
+          if (between(t, 1.5, 2.1) || between(t, 2.3, 2.8))
+            v += (sine(440, i) + sine(480, i)) * 0.16;
+          break;
+        }
+        case "projector": {
+          lp += (white - lp) * 0.5;
+          var speed = ramp(t, 0, 1.4);
+          var motor = Math.sin(TWO_PI * (20 + 40 * speed) * t);
+          v = motor * 0.12 * speed + lp * 0.06 * speed + pings(live, i);
+          break;
+        }
+        case "arrival": {
+          v = pings(live, i);
+          if (t >= 1) {
+            lp += (white - lp) * 0.4;
+            v += lp * 0.35 * Math.exp(-(t - 1) / 0.5);
+          }
+          break;
+        }
+        case "shutter": {
+          v = pings(live, i);
+          if (between(t, 0.06, 0.28)) {
+            lp += (white - lp) * 0.3;
+            v += lp * 0.06;
+          }
+          break;
+        }
+        case "match": {
+          if (t < 0.25) {
+            lp += (white - lp) * 0.85;
+            v = lp * 0.5 * ramp(t, 0, 0.2);
+          } else if (t < 0.75) {
+            lp += (white - lp) * 0.12;
+            v = lp * 0.9 * Math.sin(Math.PI * ramp(t, 0.25, 0.75));
+          } else {
+            brown += (white - brown) * 0.05;
+            v = brown * 4;
+          }
+          v += pings(live, i);
+          break;
+        }
+        case "thunder": {
+          if (between(t, 0.1, 0.16))
+            v = white * 0.9 * (1 - ramp(t, 0.1, 0.16));
+          brown += (white - brown) * 0.01;
+          var roll = ramp(t, 0.12, 0.6) * (1 - ramp(t, 1.6, 3.2)) * (0.7 + 0.3 * sine(2.3, i) * sine(1.1, i));
+          v += brown * 14 * roll;
+          break;
+        }
+        case "teletype": {
+          v = pings(live, i) + sine(100, i) * 0.04;
+          if (between(t, 1.35, 1.5)) {
+            lp += (white - lp) * 0.6;
+            v += lp * 0.3;
+          }
+          break;
+        }
         default:
           break;
       }
@@ -3067,6 +3273,191 @@
       out += sample8(v);
     }
     return wavHeader(out.length, R) + out;
+  }
+
+  // build/audio/tunes.js
+  var R2 = AMBIENT_RATE;
+  var SEMI = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 };
+  function freqOf(tok) {
+    var m = /^([a-g])(#|b)?(\d)$/.exec(tok);
+    if (!m)
+      return null;
+    var midi = SEMI[m[1]] + (m[2] === "#" ? 1 : m[2] === "b" ? -1 : 0) + (parseInt(m[3], 10) + 1) * 12;
+    return 440 * Math.pow(2, (midi - 69) / 12);
+  }
+  function parseNotes(notes, sxSamples) {
+    var out = [];
+    var toks = notes.replace(/\s+/g, " ").replace(/^ | $/g, "").split(" ");
+    var len = 4, at = 0;
+    for (var i = 0; i < toks.length; i++) {
+      var tok = toks[i];
+      if (!tok)
+        continue;
+      var slash = tok.indexOf("/");
+      var name = slash >= 0 ? tok.substr(0, slash) : tok;
+      if (slash >= 0)
+        len = Math.max(1, parseInt(tok.substr(slash + 1), 10) || len);
+      var f = freqOf(name);
+      out.push({ at: Math.floor(at * sxSamples), len: Math.floor(len * sxSamples), freq: f || 0, drum: f || name === "r" ? "" : name });
+      at += len;
+    }
+    return { events: out, sixteenths: at };
+  }
+  function osc(wave, ph) {
+    switch (wave) {
+      case "sq":
+        return ph < 0.5 ? 1 : -1;
+      case "sq25":
+        return ph < 0.25 ? 0.75 : -0.25;
+      case "tri":
+        return 1 - 4 * Math.abs(ph - 0.5);
+      case "saw":
+        return 2 * ph - 1;
+      default:
+        return 0;
+    }
+  }
+  function tuneWav(tune, rng) {
+    var sx = R2 * 60 / tune.bpm / 4;
+    var voices = tune.voices.map(function(v) {
+      return { v: v, p: parseNotes(v.notes, sx), i: 0, ph: 0, lp: 0 };
+    });
+    var total = 0;
+    for (var k = 0; k < voices.length; k++)
+      total = Math.max(total, voices[k].p.sixteenths);
+    var n = Math.floor(total * sx);
+    var out = "";
+    for (var i = 0; i < n; i++) {
+      var mix2 = 0;
+      for (var k = 0; k < voices.length; k++) {
+        var vc = voices[k];
+        var evs = vc.p.events;
+        while (vc.i < evs.length && i >= evs[vc.i].at + evs[vc.i].len)
+          vc.i++;
+        var ev = evs[vc.i];
+        if (!ev || i < ev.at)
+          continue;
+        var pos = (i - ev.at) / R2, gate = ev.len / R2 * 0.9;
+        if (pos >= gate)
+          continue;
+        var env = Math.min(1, pos / 4e-3) * Math.min(1, (gate - pos) / 8e-3);
+        if (vc.v.decay)
+          env *= Math.exp(-pos / vc.v.decay);
+        var s = 0;
+        if (vc.v.wave === "noise") {
+          var white = rng() * 2 - 1;
+          if (ev.drum === "k") {
+            s = Math.sin(2 * Math.PI * (40 + 110 * Math.exp(-pos / 0.04)) * pos) * Math.exp(-pos / 0.1) * 1.4 + white * Math.exp(-pos / 0.01) * 0.5;
+          } else if (ev.drum === "s") {
+            vc.lp += (white - vc.lp) * 0.5;
+            s = vc.lp * Math.exp(-pos / 0.08) * 1.2 + Math.sin(2 * Math.PI * 180 * pos) * Math.exp(-pos / 0.03) * 0.5;
+          } else if (ev.drum === "h") {
+            s = white * Math.exp(-pos / 0.025) * 0.5;
+          } else
+            continue;
+          env = 1;
+        } else {
+          vc.ph += ev.freq / R2;
+          if (vc.ph >= 1)
+            vc.ph -= 1;
+          s = osc(vc.v.wave, vc.ph);
+        }
+        mix2 += s * env * vc.v.gain;
+      }
+      mix2 = mix2 / (1 + Math.abs(mix2) * 0.25);
+      var edge = Math.min(i, n - 1 - i);
+      if (edge < 60)
+        mix2 *= edge / 60;
+      out += sample8(mix2);
+    }
+    return wavHeader(out.length, R2) + out;
+  }
+  function x(bar, n) {
+    var s = "";
+    for (var i = 0; i < n; i++)
+      s += " " + bar;
+    return s + " ";
+  }
+  function pump(lo, hi) {
+    return x(lo + "/2 " + hi + "/2", 4);
+  }
+  var ROCK = x("k/2 h/2 s/2 h/2", 2);
+  var FOUR = x("k/2 h/2 s/2 h/2 k/2 h/2 s/2 h/2", 1);
+  var TUNES = {
+    // Cold Start: a boot-up riff
+    fans: { bpm: 160, voices: [
+      { wave: "sq", gain: 0.28, decay: 0.25, notes: "c5/2 e5/2 g5/2 b5/2 c6/4 g5/2 e5/2 a4/2 c5/2 e5/2 g5/2 a5/4 e5/2 c5/2 f4/2 a4/2 c5/2 e5/2 f5/4 c5/2 a4/2 g4/2 b4/2 d5/2 f5/2 g5/4 d5/2 b4/2 c5/2 e5/2 g5/2 b5/2 c6/4 g5/2 e5/2 a4/2 c5/2 e5/2 g5/2 a5/4 e5/2 c5/2 f4/2 a4/2 c5/2 e5/2 f5/4 a5/2 c6/2 g5/2 f5/2 e5/2 d5/2 c6/8" },
+      { wave: "sq25", gain: 0.3, notes: pump("c2", "c3") + pump("a1", "a2") + pump("f1", "f2") + pump("g1", "g2") + pump("c2", "c3") + pump("a1", "a2") + pump("f1", "f2") + "g1/2 g2/2 g1/2 g2/2 c2/8" },
+      { wave: "noise", gain: 0.35, notes: x(ROCK, 8) }
+    ] },
+    // Doorman: elevator bossa
+    street: { bpm: 140, voices: [
+      { wave: "tri", gain: 0.45, decay: 0.6, notes: "e5/4 g5/2 r/2 b5/4 a5/2 g5/2 e5/8 r/4 d5/2 e5/2 f5/4 a5/2 r/2 c6/4 b5/2 a5/2 g5/8 r/8 d5/4 f5/2 r/2 a5/4 g5/2 f5/2 e5/8 r/4 c5/2 d5/2 e5/4 g5/2 r/2 b5/4 a5/2 g5/2 c6/8 r/8" },
+      { wave: "sq25", gain: 0.22, decay: 0.5, notes: x("c2/6 g2/2 c2/4 g2/4", 2) + x("f2/6 c3/2 f2/4 c3/4", 1) + x("g2/6 d3/2 g2/4 d3/4", 1) + x("d2/6 a2/2 d2/4 a2/4", 1) + x("g2/6 d3/2 g2/4 d3/4", 1) + x("c2/6 g2/2 c2/4 g2/4", 2) },
+      { wave: "noise", gain: 0.18, notes: x("k/2 h/2 h/2 k/2 h/2 h/2 k/2 h/2", 8) }
+    ] },
+    // Vault: In the Hall of the Mountain King
+    vault: { bpm: 150, voices: [
+      { wave: "sq", gain: 0.3, decay: 0.3, notes: "b3/2 c#4/2 d4/2 e4/2 f#4/2 d4/2 f#4/4 f4/2 c#4/2 f4/4 e4/2 c4/2 e4/4 b3/2 c#4/2 d4/2 e4/2 f#4/2 d4/2 f#4/2 b4/2 a4/2 f#4/2 d4/2 f#4/2 a4/8 f#4/2 g#4/2 a4/2 b4/2 c#5/2 a4/2 c#5/4 c5/2 g#4/2 c5/4 b4/2 g4/2 b4/4 f#4/2 g#4/2 a4/2 b4/2 c#5/2 a4/2 c#5/2 f#5/2 e5/2 c#5/2 a4/2 c#5/2 e5/8" },
+      { wave: "sq25", gain: 0.28, decay: 0.12, notes: x("b1/2 r/2", 4) + "f2/2 r/2 f2/2 r/2 e2/2 r/2 e2/2 r/2" + x("b1/2 r/2", 6) + "f#2/2 r/2 f#2/2 r/2" + x("f#2/2 r/2", 4) + "c3/2 r/2 c3/2 r/2 b2/2 r/2 b2/2 r/2" + x("f#2/2 r/2", 6) + "c#3/2 r/2 c#3/2 r/2" },
+      { wave: "noise", gain: 0.3, notes: x("k/4 h/4", 16) }
+    ] },
+    // High Score: Korobeiniki
+    arcade: { bpm: 160, voices: [
+      { wave: "sq", gain: 0.3, decay: 0.4, notes: "e5/4 b4/2 c5/2 d5/4 c5/2 b4/2 a4/4 a4/2 c5/2 e5/4 d5/2 c5/2 b4/6 c5/2 d5/4 e5/4 c5/4 a4/4 a4/4 r/4 r/2 d5/4 f5/2 a5/4 g5/2 f5/2 e5/6 c5/2 e5/4 d5/2 c5/2 b4/4 b4/2 c5/2 d5/4 e5/4 c5/4 a4/4 a4/4 r/4" },
+      { wave: "sq25", gain: 0.3, notes: pump("e2", "e3") + pump("a1", "a2") + pump("g#1", "g#2") + "a1/2 a2/2 a1/2 a2/2 e2/2 e3/2 e2/2 e3/2" + pump("d2", "d3") + pump("c2", "c3") + pump("b1", "b2") + "a1/2 a2/2 a1/2 a2/2 e2/2 e3/2 e2/2 e3/2" },
+      { wave: "noise", gain: 0.32, notes: x(ROCK, 8) }
+    ] },
+    // Stack: an arpeggio with the machines
+    machine: { bpm: 150, voices: [
+      { wave: "sq", gain: 0.24, decay: 0.15, notes: x("a4/1 c5/1 e5/1 a5/1 e5/1 c5/1 a4/1 c5/1 e5/1 a5/1 e5/1 c5/1 a4/1 c5/1 e5/1 a5/1", 2) + x("f4/1 a4/1 c5/1 f5/1 c5/1 a4/1 f4/1 a4/1 c5/1 f5/1 c5/1 a4/1 f4/1 a4/1 c5/1 f5/1", 2) + x("c5/1 e5/1 g5/1 c6/1 g5/1 e5/1 c5/1 e5/1 g5/1 c6/1 g5/1 e5/1 c5/1 e5/1 g5/1 c6/1", 2) + "g4/1 b4/1 d5/1 g5/1 d5/1 b4/1 g4/1 b4/1 d5/1 g5/1 d5/1 b4/1 g4/1 b4/1 d5/1 g5/1 e4/1 g#4/1 b4/1 e5/1 b4/1 g#4/1 e4/1 g#4/1 b4/1 e5/1 b4/1 g#4/1 e4/1 g#4/1 b4/1 e5/1" },
+      { wave: "sq25", gain: 0.3, notes: x("a2/2 a2/2 a2/2 a3/2 a2/2 a2/2 a3/2 a2/2", 2) + x("f2/2 f2/2 f2/2 f3/2 f2/2 f2/2 f3/2 f2/2", 2) + x("c2/2 c2/2 c2/2 c3/2 c2/2 c2/2 c3/2 c2/2", 2) + "g2/2 g2/2 g2/2 g3/2 g2/2 g2/2 g3/2 g2/2 e2/2 e2/2 e2/2 e3/2 e2/2 e2/2 e3/2 e2/2" },
+      { wave: "noise", gain: 0.35, notes: x(FOUR, 8) }
+    ] },
+    // Orbit: The Blue Danube
+    space: { bpm: 200, voices: [
+      { wave: "tri", gain: 0.5, decay: 0.8, notes: "d4/4 d4/4 f#4/4 a4/4 a4/4 r/4 a5/4 a5/4 r/4 f#5/4 f#5/4 r/4 d4/4 d4/4 f#4/4 a4/4 a4/4 r/4 g5/4 g5/4 r/4 e5/4 e5/4 r/4 c#4/4 c#4/4 e4/4 g4/4 g4/4 r/4 g5/4 g5/4 r/4 e5/4 e5/4 r/4 c#4/4 c#4/4 e4/4 g4/4 g4/4 r/4 f#5/4 f#5/4 r/4 d5/4 d5/4 r/4" },
+      { wave: "sq25", gain: 0.22, decay: 0.3, notes: x("d2/4 a3/4 a3/4", 6) + x("a2/4 g3/4 g3/4", 2) + x("a2/4 g3/4 g3/4", 6) + x("d2/4 a3/4 a3/4", 2) }
+    ] },
+    // Lighthouse: a jig
+    sea: { bpm: 125, voices: [
+      { wave: "sq", gain: 0.28, decay: 0.5, notes: "d4/4 e4/2 f4/4 g4/2 a4/4 a4/2 a4/6 g4/4 f4/2 e4/4 d4/2 e4/12 d4/4 e4/2 f4/4 g4/2 a4/4 c5/2 a4/6 g4/4 f4/2 e4/4 c4/2 d4/12" },
+      { wave: "sq25", gain: 0.26, decay: 0.4, notes: "d2/6 d2/6 d2/6 d2/6 c2/6 c2/6 a1/6 a1/6 d2/6 d2/6 f2/6 f2/6 c2/6 c2/6 d2/6 d2/6" },
+      { wave: "noise", gain: 0.25, notes: x("k/4 h/2 s/4 h/2", 8) }
+    ] },
+    // Switchboard: The Entertainer
+    office: { bpm: 180, voices: [
+      { wave: "sq", gain: 0.28, decay: 0.35, notes: "r/13 d4/1 d#4/1 e4/1 c5/2 e4/1 c5/2 e4/1 c5/7 c5/1 d5/1 d#5/1 e5/1 c5/1 d5/1 e5/2 b4/1 d5/2 c5/4 r/1 d4/1 d#4/1 e4/1 c5/2 e4/1 c5/2 e4/1 c5/7 c5/1 d5/1 d#5/1 e5/1 c5/1 d5/1 e5/2 b4/1 d5/2 c5/8" },
+      { wave: "tri", gain: 0.4, notes: "r/16 c2/2 g3/2 g2/2 g3/2 c2/2 g3/2 g2/2 g3/2 g2/2 f3/2 d2/2 f3/2 g2/2 f3/2 c2/2 e3/2 c2/2 g3/2 g2/2 g3/2 c2/2 g3/2 g2/2 g3/2 g2/2 f3/2 d2/2 f3/2 c2/2 e3/2 c2/4" }
+    ] },
+    // Marquee: a fanfare
+    cinema: { bpm: 150, voices: [
+      { wave: "sq", gain: 0.26, decay: 0.5, notes: "c5/2 c5/2 c5/4 e5/4 g5/4 c6/8 g5/4 e5/4 a4/2 a4/2 a4/4 c5/4 e5/4 a5/8 e5/4 c5/4 f4/2 f4/2 f4/4 a4/4 c5/4 f5/8 c5/4 a4/4 g4/2 g4/2 g4/4 b4/4 d5/4 g5/8 r/8" },
+      { wave: "tri", gain: 0.35, decay: 0.5, notes: "e4/2 e4/2 e4/4 g4/4 c5/4 e5/8 c5/4 g4/4 c4/2 c4/2 c4/4 e4/4 a4/4 c5/8 a4/4 e4/4 a3/2 a3/2 a3/4 c4/4 f4/4 a4/8 f4/4 c4/4 b3/2 b3/2 b3/4 d4/4 g4/4 b4/8 r/8" },
+      { wave: "sq25", gain: 0.26, notes: x("c2/4 c3/4 c2/4 c3/4", 2) + x("a1/4 a2/4 a1/4 a2/4", 2) + x("f1/4 f2/4 f1/4 f2/4", 2) + x("g1/4 g2/4 g1/4 g2/4", 2) },
+      { wave: "noise", gain: 0.3, notes: x("k/4 s/4 k/4 s/4", 8) }
+    ] },
+    // Platform: a train chug
+    platform: { bpm: 160, voices: [
+      { wave: "sq", gain: 0.27, decay: 0.3, notes: "e5/2 e5/2 g5/4 e5/4 d5/4 c5/2 c5/2 e5/4 c5/4 b4/4 a4/2 a4/2 c5/4 a4/4 g4/4 b4/4 d5/4 g5/8 e5/2 e5/2 g5/4 e5/4 d5/4 c5/2 c5/2 e5/4 c5/4 b4/4 a4/2 a4/2 c5/4 e5/4 d5/4 c5/8 r/8" },
+      { wave: "sq25", gain: 0.3, notes: x("c2/2", 8) + x("a1/2", 8) + x("f1/2", 8) + x("g1/2", 8) + x("c2/2", 8) + x("a1/2", 8) + x("f1/2", 8) + x("g1/2", 4) + x("c2/2", 4) },
+      { wave: "noise", gain: 0.3, notes: x("k/2 h/1 h/1 s/2 h/1 h/1", 16) }
+    ] },
+    // Darkroom: slow jazz
+    darkroom: { bpm: 110, voices: [
+      { wave: "tri", gain: 0.5, decay: 1, notes: "d5/4 f5/4 a5/6 g5/2 f5/4 e5/4 d5/8 e5/4 g5/4 b5/6 a5/2 g5/4 f5/4 e5/8 a4/4 c5/4 e5/4 g5/4 f5/2 e5/2 d5/12" },
+      { wave: "sq25", gain: 0.22, decay: 0.5, notes: "d2/4 f2/4 a2/4 c3/4 g2/4 b2/4 d3/4 f3/4 c2/4 e2/4 g2/4 b2/4 a2/4 c#3/4 e3/4 g3/4 d2/4 f2/4 a2/4 c3/4 g2/4 c2/4 g2/4 c2/4" },
+      { wave: "noise", gain: 0.14, notes: x("h/4 h/2 h/2 h/4 h/2 h/2", 6) }
+    ] },
+    // Newsroom: the William Tell finale
+    newsroom: { bpm: 180, voices: [
+      { wave: "sq", gain: 0.28, decay: 0.2, notes: x("e5/1 e5/1 e5/2 e5/1 e5/1 e5/2 e5/1 e5/1 e5/2 c5/1 e5/1 g5/2", 2) + "g5/1 g5/1 g5/2 a5/1 a5/1 a5/2 g5/1 g5/1 f5/2 e5/1 e5/1 d5/2 c5/1 c5/1 c5/2 d5/1 d5/1 d5/2 e5/1 e5/1 c5/2 e5/1 e5/1 g5/2" + x("e5/1 e5/1 e5/2 e5/1 e5/1 e5/2 e5/1 e5/1 e5/2 c5/1 e5/1 g5/2", 2) + "g5/1 g5/1 g5/2 a5/1 a5/1 a5/2 g5/1 g5/1 f5/2 e5/1 e5/1 d5/2 c5/1 c5/1 c5/2 e5/1 e5/1 e5/2 c5/8" },
+      { wave: "sq25", gain: 0.3, decay: 0.12, notes: x("c2/2", 16) + x("g1/2", 8) + x("c2/2", 8) + x("c2/2", 16) + x("g1/2", 8) + x("c2/2", 8) },
+      { wave: "noise", gain: 0.3, notes: x("k/1 k/1 s/2", 32) }
+    ] }
+  };
+  function tuneFor(kind) {
+    return TUNES[kind] || null;
   }
 
   // build/audio/player.js
@@ -3117,9 +3508,12 @@
     var m = waitFor(term, /\x1b_SyncTERM:C;L([\s\S]*?)(?:\x1b\\|\x9c)/, 1200, now);
     return m ? m[1] : "";
   }
+  function bedName(kind) {
+    return (tuneFor(kind) ? "fl-tune-" : "fl-bed-") + kind + ".wav";
+  }
   var EVENT_ROLES = ["key", "back", "found", "notfound", "badpass", "locked", "success", "panel", "panelclose", "invalid", "accepted", "sent", "new"];
   var EXTS = ["wav", "ogg", "flac", "mp3"];
-  var FILE_CAP = { full: 15e5, lite: 1e5, static: 0 };
+  var FILE_CAP = { full: 15e5, lite: 2e5, static: 0 };
   function filesFor(src, viewId, hash, cap) {
     var all = src.list();
     var have = {};
@@ -3162,6 +3556,7 @@
         this.now = now;
         this.ambientKind = "none";
         this.ambientUploaded = {};
+        this.ambientSeconds = {};
         this.cached = {};
         this.ready = {};
         this.queue = [];
@@ -3196,6 +3591,8 @@
         this.pumpGapMs = tier === "full" ? 300 : 700;
         if (!this.supported())
           return 0;
+        this.term.write(apcFlush(FX_CHANNEL));
+        this.stopBed();
         var sent = 0;
         for (var i = 0; i < files.length; i++) {
           var f = files[i];
@@ -3317,7 +3714,8 @@
         if (this.isMuted)
           return 0;
         if (this.ready["loop"]) {
-          this.startLoop();
+          if (this.loopName !== this.ready["loop"])
+            this.startLoop();
           return 0;
         }
         if (this.queuedRole("loop"))
@@ -3334,13 +3732,18 @@
         this.beginBed(this.ready["loop"], this.loopFileSeconds, "");
       };
       Player2.prototype.startAmbient = function(kind) {
-        var name = "fl-bed-" + kind + ".wav";
-        var s = "";
+        var name = bedName(kind);
+        var s = "", seconds = Player2.AMBIENT_SECONDS;
         if (!this.ambientUploaded[kind] && !this.cached[name]) {
-          s += apcStore(name, base64(ambientWav(kind, Player2.AMBIENT_SECONDS, this.rng)));
+          var tune = tuneFor(kind);
+          var wav = tune ? tuneWav(tune, this.rng) : ambientWav(kind, Player2.AMBIENT_SECONDS, this.rng);
+          seconds = wavSeconds(wav) || seconds;
+          s += apcStore(name, base64(wav));
           this.ambientUploaded[kind] = true;
-        }
-        this.beginBed(name, Player2.AMBIENT_SECONDS, s);
+          this.ambientSeconds[kind] = seconds;
+        } else
+          seconds = this.ambientSeconds[kind] || (tuneFor(kind) ? wavSeconds(tuneWav(tuneFor(kind), this.rng)) : seconds);
+        this.beginBed(name, seconds, s);
         return s.length;
       };
       Player2.prototype.stop = function() {
@@ -3394,17 +3797,17 @@
       g.text(right - 1 - info2.length - host.length, rows - 2, info2, 8);
       g.text(right - 1 - host.length, rows - 2, host, 11);
     }
-    var x = left;
+    var x2 = left;
     var badgeW = bar[bar.length - 1] ? bar[bar.length - 1].label.length + 2 : 0;
     for (var i = 0; i < bar.length - 1; i++) {
       var item = bar[i];
       var lab = " " + item.label + " ";
-      if (x + lab.length > right - badgeW - 1)
+      if (x2 + lab.length > right - badgeW - 1)
         break;
       var on = !p && i === core.sel;
-      g.text(x, rows - 1, lab, on ? skin.hiFg : p ? 8 : skin.barFg, on ? skin.hiBg : 0);
-      hot.push({ x0: x, x1: x + lab.length, y: rows - 1, bar: i });
-      x += lab.length + 1;
+      g.text(x2, rows - 1, lab, on ? skin.hiFg : p ? 8 : skin.barFg, on ? skin.hiBg : 0);
+      hot.push({ x0: x2, x1: x2 + lab.length, y: rows - 1, bar: i });
+      x2 += lab.length + 1;
     }
     var bi = bar.length - 1;
     var bx = right - 1 - (core.handle.length + 8), on2 = !p && core.sel === bi;
@@ -3421,8 +3824,8 @@
     return cols >= 100 ? 70 : 58;
   }
   function drawPanel(g, core, p, skin, st, hot) {
-    var cols = g.cols, R2 = g.rows;
-    var w = panelWidth(cols), x = Math.floor((cols - w) / 2);
+    var cols = g.cols, R3 = g.rows;
+    var w = panelWidth(cols), x2 = Math.floor((cols - w) / 2);
     var up = function(v) {
       return skin.upper ? v.toUpperCase() : v;
     };
@@ -3453,37 +3856,37 @@
     rows.push({ text: "" });
     for (var i = 0; i < p.items.length; i++)
       rows.push({ item: p.items[i], itemIndex: p.fields.length + i });
-    var h = rows.length + 3, y = Math.max(0, Math.floor((R2 - 2 - h) / 2));
+    var h = rows.length + 3, y = Math.max(0, Math.floor((R3 - 2 - h) / 2));
     g.curLayer = 0;
     g.curAmbient = false;
-    g.fill(x, y, w, h, " ", 7, skin.bg);
-    g.box(x, y, w, h, skin.fg, skin.bg, !!skin.dbl);
-    g.text(x + 2, y, " " + up(p.title) + " ", skin.title, skin.bg);
+    g.fill(x2, y, w, h, " ", 7, skin.bg);
+    g.box(x2, y, w, h, skin.fg, skin.bg, !!skin.dbl);
+    g.text(x2 + 2, y, " " + up(p.title) + " ", skin.title, skin.bg);
     for (var r = 0; r < rows.length; r++) {
       var row = rows[r], yy = y + 2 + r;
       if (row.item) {
         var idx = row.itemIndex, on = p.focus === idx, lab = (on ? "  " : "   ") + up(row.item.label) + " ";
-        g.text(x + 3, yy, lab, on ? skin.hiFg : 15, on ? skin.hiBg : skin.bg);
-        hot.push({ x0: x + 3, x1: x + 3 + lab.length, y: yy, panelRow: idx });
+        g.text(x2 + 3, yy, lab, on ? skin.hiFg : 15, on ? skin.hiBg : skin.bg);
+        hot.push({ x0: x2 + 3, x1: x2 + 3 + lab.length, y: yy, panelRow: idx });
       } else if (row.field) {
         var f = row.field, idx = row.i, focused = p.focus === idx;
         if (row.label || !f.multi)
-          g.text(x + 3, yy, up(f.label), focused ? skin.title : 8, skin.bg);
+          g.text(x2 + 3, yy, up(f.label), focused ? skin.title : 8, skin.bg);
         if (!f.multi) {
-          var shown = f.mask ? repeat("*", f.value.length) : f.value, fx = x + 23, fw = w - 26;
+          var shown = f.mask ? repeat("*", f.value.length) : f.value, fx = x2 + 23, fw = w - 26;
           g.fill(fx, yy, fw, 1, " ", 15, 0);
           g.text(fx, yy, shown.length > fw - 1 ? shown.substr(shown.length - (fw - 1)) : shown, 15, 0);
           if (focused)
             st.cursor = { x: fx + Math.min(shown.length, fw - 1), y: yy };
         } else if (!row.label) {
-          g.fill(x + 5, yy, w - 8, 1, " ", 15, 0);
-          g.text(x + 5, yy, row.line, 15, 0);
+          g.fill(x2 + 5, yy, w - 8, 1, " ", 15, 0);
+          g.text(x2 + 5, yy, row.line, 15, 0);
           if (focused)
-            st.cursor = { x: x + 5 + Math.min(row.line.length, w - 9), y: yy };
+            st.cursor = { x: x2 + 5 + Math.min(row.line.length, w - 9), y: yy };
         }
-        hot.push({ x0: x + 3, x1: x + w - 3, y: yy, panelRow: idx });
+        hot.push({ x0: x2 + 3, x1: x2 + w - 3, y: yy, panelRow: idx });
       } else
-        g.text(x + 3, yy, row.text, row.note ? 14 : 7, skin.bg);
+        g.text(x2 + 3, yy, row.text, row.note ? 14 : 7, skin.bg);
     }
   }
 
@@ -3762,9 +4165,9 @@
         } else {
           for (var shown = 0; shown < visibleRows; shown += rowsPerStep) {
             for (var y = shown; y < Math.min(visibleRows, shown + rowsPerStep); y++)
-              for (var x = 0; x < this.size.cols; x++) {
-                var c = screen.cell(x, y);
-                partial.put(x, y, c.ch, c.fg, c.bg);
+              for (var x2 = 0; x2 < this.size.cols; x2++) {
+                var c = screen.cell(x2, y);
+                partial.put(x2, y, c.ch, c.fg, c.bg);
               }
             this.writer.flush(partial, null);
             var k = term.readKey(stepMs);
@@ -3977,7 +4380,7 @@
           return;
         }
         this.meltDelay = [];
-        for (var x = 0; x < this.size.cols; x++)
+        for (var x2 = 0; x2 < this.size.cols; x2++)
           this.meltDelay.push(this.rt.rng.next() * 0.35);
         this.meltAt = this.now();
         this.melting = true;
@@ -3991,16 +4394,16 @@
           this.introFor();
           return;
         }
-        for (var x = 0; x < this.size.cols; x++) {
-          var a = Math.max(0, age - this.meltDelay[x]), off = Math.floor(a * a * 70);
+        for (var x2 = 0; x2 < this.size.cols; x2++) {
+          var a = Math.max(0, age - this.meltDelay[x2]), off = Math.floor(a * a * 70);
           for (var y = this.size.rows - 1; y >= 0; y--) {
             var sy = y - off;
             if (sy < 0)
               break;
-            var c = art.cell(x, sy);
+            var c = art.cell(x2, sy);
             if (c.ch === " " && c.bg === 0)
               continue;
-            g.put(x, y, c.ch, c.fg, c.bg);
+            g.put(x2, y, c.ch, c.fg, c.bg);
           }
         }
       };
@@ -4335,8 +4738,8 @@
         this.drawScene(s, t, ctx);
         g.blit(s, this.left, this.top);
       };
-      ComposedView2.prototype.cursorAt = function(x, y) {
-        this.ctx.cursor = { x: this.left + x, y: this.top + y };
+      ComposedView2.prototype.cursorAt = function(x2, y) {
+        this.ctx.cursor = { x: this.left + x2, y: this.top + y };
       };
       ComposedView2.prototype.rnd = function() {
         return this.ctx.rt.rng.next();
@@ -4403,7 +4806,7 @@
     "8": [".###.", "#...#", ".###.", "#...#", ".###."],
     "9": [".###.", "#...#", ".####", "....#", "####."]
   };
-  function bigWord(s, word, x, y, colorAt, shadow) {
+  function bigWord(s, word, x2, y, colorAt, shadow) {
     word = word.toUpperCase();
     for (var k = 0; k < word.length; k++) {
       var gl = FONT5[word.charAt(k)];
@@ -4412,7 +4815,7 @@
       for (var j = 0; j < 5; j++)
         for (var i = 0; i < 5; i++)
           if (gl[j].charAt(i) === "#") {
-            var cx = x + k * 6 + i;
+            var cx = x2 + k * 6 + i;
             if (shadow !== false)
               s.put(cx + 1, y + j + 1, "\xDB", 8);
             s.put(cx, y + j, "\xDB", colorAt(cx, y + j));
@@ -4558,10 +4961,10 @@
         if (full) {
           var band = Math.floor(t * 4 % 40);
           if (band < SCENE_H)
-            for (var x = 0; x < SCENE_W; x++) {
-              var c = s.cell(x, band);
+            for (var x2 = 0; x2 < SCENE_W; x2++) {
+              var c = s.cell(x2, band);
               if (c.fg === 2)
-                s.put(x, band, c.ch, 10);
+                s.put(x2, band, c.ch, 10);
             }
         }
         if (core.mode === "success" && !modem) {
@@ -4646,8 +5049,8 @@
       };
       DoormanView2.prototype.backdrop = function(g, t, ctx) {
         var fy = this.top + 22;
-        for (var x = 0; x < g.cols; x++)
-          g.put(x, fy, UPPER, FLOOR, 0);
+        for (var x2 = 0; x2 < g.cols; x2++)
+          g.put(x2, fy, UPPER, FLOOR, 0);
         for (var y = fy + 1; y < g.rows - 2; y++)
           g.fill(0, y, g.cols, 1, SHADE_M, rgb(40, 36, 46));
         void t;
@@ -4765,9 +5168,9 @@
             this.cur[i] = this.rem[i] ? FLAPCH.charAt(Math.floor(this.rng.next() * FLAPCH.length)) : this.tgt[i];
           }
       };
-      Flap2.prototype.draw = function(s, x, y, fg, bg, gap) {
+      Flap2.prototype.draw = function(s, x2, y, fg, bg, gap) {
         for (var i = 0; i < this.len; i++)
-          s.put(x + i * (gap ? 2 : 1), y, this.cur[i], this.rem[i] ? rgb(150, 150, 160) : fg, this.rem[i] ? TILE_SPIN : bg);
+          s.put(x2 + i * (gap ? 2 : 1), y, this.cur[i], this.rem[i] ? rgb(150, 150, 160) : fg, this.rem[i] ? TILE_SPIN : bg);
       };
       Flap2.prototype.text = function() {
         return this.tgt.join("");
@@ -4846,9 +5249,9 @@
       };
       DeparturesView2.prototype.backdrop = function(g, t, ctx) {
         for (var y = 0; y < g.rows - 2; y++)
-          for (var x = 0; x < g.cols; x++)
-            if ((x + y) % 11 === 0)
-              g.put(x, y, "\xFA", rgb(36, 36, 44));
+          for (var x2 = 0; x2 < g.cols; x2++)
+            if ((x2 + y) % 11 === 0)
+              g.put(x2, y, "\xFA", rgb(36, 36, 44));
         void t;
         void ctx;
       };
@@ -4970,8 +5373,8 @@
       };
       VaultView2.prototype.backdrop = function(g, t, ctx) {
         for (var y = 0; y < g.rows - 2; y += 4)
-          for (var x = 0; x < g.cols; x += 8)
-            g.put(x, y, DOT, rgb(40, 42, 52));
+          for (var x2 = 0; x2 < g.cols; x2 += 8)
+            g.put(x2, y, DOT, rgb(40, 42, 52));
         void t;
         void ctx;
       };
@@ -4995,11 +5398,11 @@
           var ticks = 50;
           for (var k = 0; k < ticks; k++) {
             var aa = this.ang + shake + k * Math.PI * 2 / ticks - Math.PI / 2;
-            var x = cx + Math.cos(aa) * rx, y = cy + Math.sin(aa) * ry;
+            var x2 = cx + Math.cos(aa) * rx, y = cy + Math.sin(aa) * ry;
             if (k % 5 === 0)
-              s.text(Math.round(x) - (k ? 1 : 0), y, String(k * 2), 14);
+              s.text(Math.round(x2) - (k ? 1 : 0), y, String(k * 2), 14);
             else
-              s.put(x, y, DOT, 7);
+              s.put(x2, y, DOT, 7);
           }
           for (var sp = 0; sp < 3; sp++) {
             var sa = this.ang * 1.6 + shake + sp * Math.PI * 2 / 3;
@@ -5062,11 +5465,11 @@
         if (off > w.length / 2 + 2)
           s.text(40 - Math.floor(w.length / 2), 12, w, 0, 6);
         for (var y = 0; y < SCENE_H; y++)
-          for (var x = 0; x < SCENE_W; x++) {
-            var i = y * SCENE_W + x;
+          for (var x2 = 0; x2 < SCENE_W; x2++) {
+            var i = y * SCENE_W + x2;
             if (tmp.bg[i] < 0)
               continue;
-            var nx = x < 40 ? x - off : x + off;
+            var nx = x2 < 40 ? x2 - off : x2 + off;
             if (nx >= 0 && nx < SCENE_W)
               s.put(nx, y, tmp.ch[i], tmp.fg[i], tmp.bg[i]);
           }
@@ -5134,8 +5537,8 @@
         this.setLayer(s, "dial");
         s.fill(6, 5, 68, 4, " ", 7, BACKLIT);
         s.box(5, 4, 70, 6, rgb(190, 150, 80), 0);
-        for (var x = 7; x < 73; x++)
-          s.put(x, 5, x % 4 === 0 ? V_LINE : DOT, INK, BACKLIT);
+        for (var x2 = 7; x2 < 73; x2++)
+          s.put(x2, 5, x2 % 4 === 0 ? V_LINE : DOT, INK, BACKLIT);
         for (var f = 0; f <= 10; f++)
           s.text(7 + f * 6 + (f > 5 ? -1 : 0), 6, String(88 + f * 2), INK, BACKLIT);
         for (var b = 0; b < BANDS.length; b++)
@@ -5242,7 +5645,7 @@
         s.text(SCENE_W - 10, 0, "NODE " + ctx.rt.board.nodeNum, 12);
         this.setLayer(s, "logo");
         var word = this.boardName().substr(0, 12), lx = Math.floor((SCENE_W - bigWordWidth(word)) / 2);
-        bigWord(s, word, lx, 2, function(x, y2) {
+        bigWord(s, word, lx, 2, function(x2, y2) {
           return modem ? 14 : mix(rgb(255, 90, 220), rgb(90, 210, 255), ((y2 - 2) / 5 + (full ? t * 0.4 % 1 : 0)) % 1);
         });
         this.setLayer(s, "table");
@@ -5328,17 +5731,17 @@
           this.spawn = [];
         }
       };
-      StackView2.prototype.block = function(s, x, y, ch, col) {
+      StackView2.prototype.block = function(s, x2, y, ch, col) {
         var rgbCol = isRgb(col), lit = rgbCol ? mix(col, rgb(255, 255, 255), 0.45) : 15, dark = rgbCol ? mix(col, rgb(0, 0, 0), 0.55) : col === 8 ? 0 : 8;
-        s.fill(x, y, 4, 1, " ", 15, col);
-        s.put(x, y, LEFT, lit, col);
-        s.put(x + 1, y, ch, rgbCol ? rgb(255, 255, 255) : col === 15 || col === 14 ? 0 : 15, col);
-        s.fill(x, y + 1, 4, 1, UPPER, dark);
+        s.fill(x2, y, 4, 1, " ", 15, col);
+        s.put(x2, y, LEFT, lit, col);
+        s.put(x2 + 1, y, ch, rgbCol ? rgb(255, 255, 255) : col === 15 || col === 14 ? 0 : 15, col);
+        s.fill(x2, y + 1, 4, 1, UPPER, dark);
       };
       StackView2.prototype.backdrop = function(g, t, ctx) {
         for (var y = 1; y < g.rows - 2; y += 2)
-          for (var x = 0; x < g.cols; x += 4)
-            g.put(x, y, "\xFA", rgb(30, 34, 60));
+          for (var x2 = 0; x2 < g.cols; x2 += 4)
+            g.put(x2, y, "\xFA", rgb(30, 34, 60));
         void t;
         void ctx;
       };
@@ -5473,8 +5876,8 @@
         for (var c = 0; c < this.chat.length; c++) {
           var line = this.chat[c];
           var row = [1, 2, 3, g.rows - 5, g.rows - 4][c], len = line.length + 30;
-          var x = full ? g.cols - Math.floor((t * (3 + c) + c * 23) % (g.cols + len)) : c % 2 ? g.cols - line.length - 2 : 2;
-          g.text(x, row, line, 8);
+          var x2 = full ? g.cols - Math.floor((t * (3 + c) + c * 23) % (g.cols + len)) : c % 2 ? g.cols - line.length - 2 : 2;
+          g.text(x2, row, line, 8);
         }
         void ctx;
       };
@@ -5735,19 +6138,19 @@
       };
       NeonView2.prototype.backdrop = function(g, t, ctx) {
         var sx = this.left + this.signX() + Math.floor((bigWordWidth(this.word) + 4) / 2), sy = this.top + 4;
-        var brickCol = function(x2, y2) {
-          var d = Math.max(0, y2 - sy - 4) / 6 + Math.max(0, Math.abs(x2 - sx) - 31) / 8;
+        var brickCol = function(x3, y2) {
+          var d = Math.max(0, y2 - sy - 4) / 6 + Math.max(0, Math.abs(x3 - sx) - 31) / 8;
           return mix(mix(BRICK, PINK, 0.55), BRICK, Math.min(1, d));
         };
         var floor = this.top + 22;
         for (var y = 0; y < floor; y++)
-          for (var x = 0; x < g.cols; x++) {
+          for (var x2 = 0; x2 < g.cols; x2++) {
             if (y % 2 === 0)
-              g.put(x, y, H_LINE, brickCol(x, y));
-            else if (x % 6 === 3)
-              g.put(x, y, V_LINE, brickCol(x, y));
-            else if (y % 2 === 0 && x % 6 === 0)
-              g.put(x, y, V_LINE, brickCol(x, y));
+              g.put(x2, y, H_LINE, brickCol(x2, y));
+            else if (x2 % 6 === 3)
+              g.put(x2, y, V_LINE, brickCol(x2, y));
+            else if (y % 2 === 0 && x2 % 6 === 0)
+              g.put(x2, y, V_LINE, brickCol(x2, y));
           }
         for (var pv = 0; pv < g.cols; pv++)
           g.put(pv, floor, SHADE_L, mix(rgb(34, 44, 76), PINK, 0.55 * Math.max(0, 1 - Math.abs(pv - sx) / 34)), 0);
@@ -5767,8 +6170,8 @@
         s.fill(sx, 1, sw, 7, " ", 0, 0);
         s.box(sx, 1, sw, 7, 5, 0);
         var dead = this.dead;
-        bigWord(s, this.word, sx + 2, 2, function(x) {
-          var li = Math.floor((x - sx - 2) / 6);
+        bigWord(s, this.word, sx + 2, 2, function(x2) {
+          var li = Math.floor((x2 - sx - 2) / 6);
           return li === dead ? rgb(70, 18, 60) : full && li === dead + 1 && Math.floor(t * 9) % 2 === 0 ? rgb(255, 220, 250) : PINK;
         });
         for (var c = 0; c < sw; c++)
@@ -5824,6 +6227,1170 @@
     })(ComposedView)
   );
 
+  // build/views/lighthouse.js
+  var LAMP_X = 9;
+  var LAMP_Y = 3;
+  var SEA_TOP = 13;
+  var SEA_BOTTOM = 18;
+  var SIGN_X = 42;
+  var SIGN_Y = 16;
+  var SIGN_W = 37;
+  var SIGN_BOTTOM = SIGN_Y + 6;
+  var SIGN_ANGLE = 0.66;
+  var BEAM_W = 0.12;
+  function angleFrom(x2, y) {
+    return Math.atan2(y - LAMP_Y, (x2 - LAMP_X) * 0.5);
+  }
+  var LighthouseView = (
+    /** @class */
+    (function(_super) {
+      __extends(LighthouseView2, _super);
+      function LighthouseView2() {
+        var _this = _super !== null && _super.apply(this, arguments) || this;
+        _this.id = "lighthouse";
+        _this.name = "Lighthouse";
+        _this.intro = "foghorn";
+        _this.ambient = "sea";
+        _this.weight = 1;
+        _this.tiers = ["full", "lite", "static"];
+        _this.skin = { fg: 7, bg: 0, title: 15, hiFg: 0, hiBg: 3, barFg: 11 };
+        _this.depth = { bands: ["scene", "spray", "tower", "sea", "backdrop"], depths: { scene: 0.08, spray: 0.2, tower: 0.4, sea: 0.7, backdrop: 1 } };
+        _this.sounds = {
+          key: [{ w: "SIN", f: 1200, ms: 15 }],
+          badpass: [{ w: "SAW", f: 70, ms: 400 }],
+          success: [{ w: "SIN", f: 110, ms: 600 }, { w: "SIN", f: 165, ms: 600 }]
+        };
+        _this.stars = [];
+        _this.waveAt = -1;
+        _this.center = 0.3;
+        return _this;
+      }
+      LighthouseView2.prototype.onReset = function() {
+        this.stars = [];
+        for (var i = 0; i < 45; i++)
+          this.stars.push([14 + Math.floor(this.rnd() * 66), Math.floor(this.rnd() * 11), this.rnd()]);
+        this.waveAt = -1;
+      };
+      LighthouseView2.prototype.onEvent = function(e, ctx) {
+        if (e === "badpass")
+          this.waveAt = ctx.rt.clock.now();
+      };
+      LighthouseView2.prototype.seaColor = function(y) {
+        return mix(rgb(20, 60, 100), rgb(4, 18, 40), (y - SEA_TOP) / (SEA_BOTTOM - SEA_TOP));
+      };
+      LighthouseView2.prototype.backdrop = function(g, t, ctx) {
+        var drift = this.full() ? t * 1.5 : 0;
+        for (var y = 0; y < g.rows - 2; y++) {
+          var sy = y - this.top;
+          if (sy >= SEA_TOP && sy <= SEA_BOTTOM)
+            g.fill(0, y, g.cols, 1, " ", 7, this.seaColor(sy));
+          else if (sy > SEA_BOTTOM)
+            g.fill(0, y, g.cols, 1, SHADE_D, rgb(40, 36, 34), 0);
+        }
+        g.curAmbient = true;
+        for (var x2 = 0; x2 < g.cols; x2++)
+          if ((x2 * 7 + Math.floor(drift)) % 5 < 3)
+            g.put(x2, this.top + SEA_TOP - 1, SHADE_L, rgb(70, 80, 90));
+        void ctx;
+      };
+      LighthouseView2.prototype.drawScene = function(s, t, ctx) {
+        var core = ctx.core, full = this.full(), still = this.still(), succ = this.successAge(), now = ctx.rt.clock.now();
+        var nameMode = core.mode !== "password" && core.mode !== "success";
+        var sweep = still ? 0.45 : 0.3 + Math.sin(t * 0.45) * 0.45;
+        var target = succ >= 0 ? SIGN_ANGLE : sweep;
+        this.center = full ? this.center + (target - this.center) * (succ >= 0 ? 0.08 : 1) : target;
+        var lit = Math.max(0, 1 - Math.abs(this.center - SIGN_ANGLE) / 0.25);
+        this.setLayer(s, "sea");
+        for (var i = 0; i < this.stars.length; i++) {
+          var st = this.stars[i];
+          s.put(st[0], st[1], st[2] > 0.8 ? "*" : DOT, st[2] > 0.5 || !full || Math.floor(t * 3 + st[2] * 10) % 4 ? rgb(170, 180, 200) : rgb(80, 90, 110));
+        }
+        s.curAmbient = true;
+        for (var y = 0; y <= SEA_BOTTOM; y++)
+          for (var x2 = 12; x2 < SCENE_W; x2++) {
+            var d = Math.abs(angleFrom(x2, y) - this.center);
+            if (d >= BEAM_W) {
+              if (y >= SEA_TOP)
+                s.put(x2, y, y === SEA_TOP ? "~" : (x2 * 5 + y * 3 + Math.floor(full ? t * 2 : 0)) % 9 === 0 ? SHADE_L : " ", rgb(60, 110, 150), this.seaColor(y));
+              continue;
+            }
+            var k = 1 - d / BEAM_W;
+            if (y < SEA_TOP)
+              s.put(x2, y, k > 0.6 ? SHADE_M : SHADE_L, mix(rgb(40, 42, 30), rgb(255, 240, 170), k));
+            else
+              s.put(x2, y, k > 0.5 ? SHADE_M : SHADE_L, mix(rgb(90, 140, 170), rgb(240, 240, 200), k), this.seaColor(y));
+          }
+        s.curAmbient = false;
+        this.setLayer(s, "tower");
+        s.fill(3, 12, 14, 3, SHADE_D, rgb(70, 66, 64), rgb(30, 28, 28));
+        s.fill(2, 15, 16, 4, FULL, rgb(44, 42, 42));
+        for (var y = 5; y < 12; y++) {
+          var red = y % 2 === 0;
+          s.fill(7, y, 5, 1, FULL, red ? rgb(200, 40, 40) : rgb(235, 230, 220));
+        }
+        s.text(6, 4, H_DOUBLE + H_DOUBLE + H_DOUBLE + H_DOUBLE + H_DOUBLE + H_DOUBLE + H_DOUBLE, rgb(120, 120, 130));
+        s.fill(8, 2, 3, 2, " ", 7, rgb(40, 40, 50));
+        s.put(LAMP_X, LAMP_Y, SQUARE, !full || Math.floor(t * 8) % 2 ? rgb(255, 250, 200) : rgb(255, 220, 120), rgb(40, 40, 50));
+        s.text(8, 1, UPPER + UPPER + UPPER, rgb(120, 120, 130));
+        if (this.waveAt > 0 && now - this.waveAt < 1400) {
+          this.setLayer(s, "spray");
+          var age = (now - this.waveAt) / 1400;
+          var rise = Math.sin(age * Math.PI);
+          for (var x2 = 2; x2 < 22; x2++)
+            for (var k = 0; k < 3; k++) {
+              var y = 13 - Math.round(rise * (3 + (x2 * 7 + k * 5) % 4)) + k;
+              if (y < 13 && this.rnd() < 0.6)
+                s.put(x2, y, k === 0 ? "*" : SHADE_L, mix(rgb(240, 245, 255), rgb(120, 160, 190), k / 2));
+            }
+        }
+        this.setLayer(s, "scene");
+        s.fill(SIGN_X - 2, SIGN_BOTTOM, SCENE_W - SIGN_X + 2, 1, UPPER, rgb(90, 70, 50));
+        var ink = mix(rgb(120, 110, 90), rgb(255, 250, 220), lit), bg = mix(rgb(24, 22, 20), rgb(70, 60, 40), lit);
+        s.box(SIGN_X, SIGN_Y, SIGN_W, 6, mix(rgb(110, 100, 80), rgb(230, 220, 180), lit), bg, true);
+        s.fill(SIGN_X + 1, SIGN_Y + 1, SIGN_W - 2, 4, " ", 7, bg);
+        s.text(SIGN_X + 2, SIGN_Y + 1, succ >= 0 ? "WELCOME HOME, " + core.userName().toUpperCase() : this.boardName() + " HARBOR LOG", succ >= 0 ? rgb(170, 255, 170) : ink, bg);
+        s.text(SIGN_X + SIGN_W - 7, SIGN_Y + 1, clock(now), mix(rgb(90, 80, 60), rgb(200, 190, 150), lit), bg);
+        s.text(SIGN_X + 2, SIGN_Y + 2, "keeper", mix(rgb(90, 80, 60), rgb(200, 190, 150), lit), bg);
+        s.text(SIGN_X + 10, SIGN_Y + 2, nameMode ? core.field.substr(0, 24) : core.userName(), nameMode ? mix(rgb(150, 140, 110), rgb(255, 255, 230), lit) : ink, bg);
+        if (nameMode)
+          this.cursorAt(SIGN_X + 10 + Math.min(24, core.field.length), SIGN_Y + 2);
+        s.text(SIGN_X + 2, SIGN_Y + 3, core.mode === "password" ? "watch" : "", mix(rgb(90, 80, 60), rgb(200, 190, 150), lit), bg);
+        if (core.mode === "password") {
+          s.text(SIGN_X + 10, SIGN_Y + 3, mask(Math.min(24, core.field.length)), ink, bg);
+          this.cursorAt(SIGN_X + 10 + Math.min(24, core.field.length), SIGN_Y + 3);
+        }
+        if (core.msg)
+          s.text(SIGN_X + 2, SIGN_Y + 4, core.msg.substr(0, SIGN_W - 4), msgColor(core), bg);
+      };
+      return LighthouseView2;
+    })(ComposedView)
+  );
+
+  // build/views/switchboard.js
+  var LINES = ["CHAT", "MAIL", "DOORS", "FILES", "RADIO", "SYSOP"];
+  var JACKS = 10;
+  var JACK_X = 14;
+  var JACK_STEP = 6;
+  var LINE_Y = 2;
+  var RACK_Y = 14;
+  var WOOD2 = rgb(96, 62, 34);
+  var PANEL = rgb(32, 30, 28);
+  var AMBER2 = rgb(255, 170, 40);
+  var DIM = rgb(70, 52, 30);
+  var JACK = rgb(130, 122, 112);
+  var CORD = rgb(170, 50, 50);
+  var GREEN2 = rgb(110, 240, 120);
+  function jackX(j) {
+    return JACK_X + j * JACK_STEP;
+  }
+  function lineY(l) {
+    return LINE_Y + l * 2;
+  }
+  var SwitchboardView = (
+    /** @class */
+    (function(_super) {
+      __extends(SwitchboardView2, _super);
+      function SwitchboardView2() {
+        var _this = _super !== null && _super.apply(this, arguments) || this;
+        _this.id = "switchboard";
+        _this.name = "Switchboard";
+        _this.intro = "dialring";
+        _this.ambient = "office";
+        _this.weight = 1;
+        _this.tiers = ["full", "lite", "static"];
+        _this.skin = { fg: 6, bg: 0, title: 14, hiFg: 0, hiBg: 6, barFg: 14 };
+        _this.depth = { bands: ["scene", "cords", "board", "backdrop"], depths: { scene: 0.08, cords: 0.25, board: 0.5, backdrop: 1 } };
+        _this.sounds = {
+          key: [{ w: "SQ", f: 1800, ms: 8 }],
+          badpass: [{ w: "SQ", f: 500, ms: 50 }, { w: "SQ", f: 350, ms: 120 }],
+          success: [{ w: "SIN", f: 440, ms: 180 }, { w: "SIN", f: 480, ms: 180 }, { w: "SIN", f: 660, ms: 300 }]
+        };
+        _this.busy = [];
+        _this.blinkLine = 0;
+        _this.nextBlink = 0;
+        return _this;
+      }
+      SwitchboardView2.prototype.onReset = function(ctx) {
+        this.busy = [];
+        var online = ctx.rt.board.onlineNames().length;
+        for (var i = 0; i < Math.min(6, 1 + online); i++)
+          this.busy.push([Math.floor(this.rnd() * 5), Math.floor(this.rnd() * JACKS)]);
+        this.nextBlink = 0;
+      };
+      SwitchboardView2.prototype.onEvent = function(e, ctx) {
+        void e;
+        void ctx;
+      };
+      SwitchboardView2.prototype.backdrop = function(g, t, ctx) {
+        for (var y = 0; y < g.rows - 2; y++)
+          g.fill(0, y, g.cols, 1, (y + 3) % 4 === 0 ? SHADE_D : FULL, mix(WOOD2, rgb(50, 32, 16), 0.65), 0);
+        void t;
+        void ctx;
+      };
+      SwitchboardView2.prototype.drawScene = function(s, t, ctx) {
+        var core = ctx.core, full = this.full(), still = this.still(), succ = this.successAge(), now = ctx.rt.clock.now();
+        var nameMode = core.mode !== "password" && core.mode !== "success";
+        var len = core.field.length;
+        var bad = core.ev === "badpass" && core.evAge() < 1;
+        this.setLayer(s, "board");
+        s.fill(0, 0, SCENE_W, RACK_Y + 3, " ", 7, PANEL);
+        s.box(0, 0, SCENE_W, RACK_Y + 3, mix(WOOD2, rgb(160, 110, 60), 0.5), PANEL, true);
+        s.text(2, 0, " " + this.boardName() + " EXCHANGE ", rgb(230, 200, 140), PANEL);
+        s.text(SCENE_W - 9, 0, " " + clock(now) + " ", rgb(230, 200, 140), PANEL);
+        if (!still && now > this.nextBlink) {
+          this.blinkLine = Math.floor(this.rnd() * 5);
+          this.nextBlink = now + 1500 + this.rnd() * 4e3;
+        }
+        for (var l = 0; l < LINES.length; l++) {
+          var y = lineY(l), label = LINES[l];
+          s.text(3, y, label, rgb(190, 170, 130), PANEL);
+          for (var j = 0; j < JACKS; j++) {
+            var x2 = jackX(j);
+            var lamp = DIM;
+            if (succ >= 0)
+              lamp = GREEN2;
+            else if (bad && l === 1)
+              lamp = Math.floor(core.evAge() * 10) % 2 ? rgb(255, 60, 40) : DIM;
+            else if (l === 0 && nameMode && j < len)
+              lamp = AMBER2;
+            else if (l === 1 && core.mode === "password" && j < len)
+              lamp = AMBER2;
+            else if (l === this.blinkLine && full && Math.floor(t * 4) % 2 === 0 && j === 7)
+              lamp = AMBER2;
+            s.put(x2, y - 1, lamp === DIM ? BULLET : SQUARE, lamp, PANEL);
+            s.put(x2, y, "o", JACK, PANEL);
+          }
+        }
+        s.fill(1, RACK_Y, SCENE_W - 2, 1, H_DOUBLE, mix(WOOD2, rgb(160, 110, 60), 0.5), PANEL);
+        for (var j = 0; j < JACKS; j++) {
+          s.put(jackX(j), RACK_Y + 1, V_LINE, CORD, PANEL);
+          s.put(jackX(j), RACK_Y + 2, UPPER, rgb(200, 190, 170), PANEL);
+        }
+        this.setLayer(s, "cords");
+        for (var i = 0; i < this.busy.length; i++) {
+          var b = this.busy[i], l = b[0], j = b[1];
+          for (var y = lineY(l) + 1; y <= RACK_Y - 1; y++)
+            s.put(jackX(j), y, V_LINE, rgb(60, 60, 72), PANEL);
+          s.put(jackX(j), lineY(l), FULL, rgb(60, 60, 72), PANEL);
+        }
+        var plug = function(l2, j2, col) {
+          for (var y2 = lineY(l2) + 1; y2 <= RACK_Y - 1; y2++)
+            s.put(jackX(j2), y2, V_LINE, col, PANEL);
+          s.put(jackX(j2), lineY(l2), FULL, col, PANEL);
+          s.put(jackX(j2), RACK_Y + 1, " ", col, PANEL);
+          s.put(jackX(j2), RACK_Y + 2, " ", col, PANEL);
+        };
+        if (succ >= 0)
+          plug(5, Math.min(JACKS - 1, Math.max(0, len)), GREEN2);
+        else if (core.mode === "password" && len > 0 && !bad)
+          plug(1, Math.min(JACKS - 1, len - 1), CORD);
+        this.setLayer(s, "scene");
+        s.fill(0, RACK_Y + 3, SCENE_W, 6, FULL, mix(WOOD2, rgb(130, 90, 50), 0.3));
+        s.fill(0, RACK_Y + 3, SCENE_W, 1, LOWER, mix(WOOD2, rgb(130, 90, 50), 0.3), PANEL);
+        var desk = rgb(26, 22, 18);
+        s.fill(14, RACK_Y + 4, 52, 5, " ", 7, desk);
+        s.box(13, RACK_Y + 4, 54, 5, rgb(150, 120, 70), desk);
+        s.text(15, RACK_Y + 4, succ >= 0 ? " CONNECTED " : bad ? " NO CONNECTION " : nameMode ? " Number, please? " : " One moment... ", succ >= 0 ? GREEN2 : bad ? rgb(255, 90, 60) : rgb(230, 200, 140), desk);
+        s.text(15, RACK_Y + 5, "caller", rgb(150, 130, 100), desk);
+        s.text(24, RACK_Y + 5, nameMode ? core.field.substr(0, 40) : core.userName(), nameMode ? rgb(255, 220, 150) : rgb(230, 220, 200), desk);
+        if (nameMode)
+          this.cursorAt(24 + Math.min(40, len), RACK_Y + 5);
+        s.text(15, RACK_Y + 6, core.mode === "password" ? "code" : "", rgb(150, 130, 100), desk);
+        if (core.mode === "password") {
+          s.text(24, RACK_Y + 6, mask(Math.min(40, len)), rgb(255, 220, 150), desk);
+          this.cursorAt(24 + Math.min(40, len), RACK_Y + 6);
+        }
+        if (succ >= 0)
+          s.text(24, RACK_Y + 6, "patching you through to the sysop", GREEN2, desk);
+        if (core.msg)
+          s.text(15, RACK_Y + 7, core.msg.substr(0, 50), msgColor(core), desk);
+      };
+      return SwitchboardView2;
+    })(ComposedView)
+  );
+
+  // build/views/marquee.js
+  var BULB_ON = rgb(255, 230, 120);
+  var BULB_OFF = rgb(110, 80, 20);
+  var BOARD = rgb(16, 14, 24);
+  var CREAM2 = rgb(250, 240, 210);
+  var RED = rgb(240, 60, 70);
+  var DOOR_X = 30;
+  var DOOR_W = 20;
+  var DOOR_Y = 11;
+  var DOOR_H = 7;
+  var MarqueeView = (
+    /** @class */
+    (function(_super) {
+      __extends(MarqueeView2, _super);
+      function MarqueeView2() {
+        var _this = _super !== null && _super.apply(this, arguments) || this;
+        _this.id = "marquee";
+        _this.name = "Marquee";
+        _this.intro = "projector";
+        _this.ambient = "cinema";
+        _this.weight = 1;
+        _this.tiers = ["full", "lite", "static"];
+        _this.skin = { fg: 13, bg: 0, title: 15, hiFg: 0, hiBg: 5, barFg: 14 };
+        _this.depth = { bands: ["scene", "bulbs", "marquee", "backdrop"], depths: { scene: 0.08, bulbs: 0.2, marquee: 0.45, backdrop: 1 } };
+        _this.sounds = {
+          key: [{ w: "SIN", f: 1500, ms: 12 }],
+          badpass: [{ w: "SQ", f: 120, ms: 200 }],
+          success: [{ w: "SIN", f: 523, ms: 150 }, { w: "SIN", f: 659, ms: 150 }, { w: "SIN", f: 784, ms: 150 }, { w: "SIN", f: 1046, ms: 350 }]
+        };
+        _this.doors = [];
+        _this.online = 0;
+        return _this;
+      }
+      MarqueeView2.prototype.onReset = function(ctx) {
+        this.doors = ctx.rt.board.doorNames().slice(0, 4);
+        this.online = ctx.rt.board.onlineNames().length;
+      };
+      MarqueeView2.prototype.backdrop = function(g, t, ctx) {
+        for (var y = 0; y < g.rows - 2; y++) {
+          var sy = y - this.top;
+          if (sy >= 18)
+            g.fill(0, y, g.cols, 1, sy === 18 ? UPPER : SHADE_D, rgb(60, 56, 60), rgb(28, 26, 30));
+          else if (sy >= 10)
+            g.fill(0, y, g.cols, 1, FULL, rgb(48, 40, 52));
+        }
+        g.curAmbient = true;
+        for (var i = 0; i < 30; i++) {
+          var x2 = i * 37 % g.cols, y = i * 13 % Math.max(1, this.top + 9);
+          if (y < this.top)
+            g.put(x2, y, BULLET, rgb(120, 120, 140));
+        }
+        void t;
+        void ctx;
+      };
+      MarqueeView2.prototype.drawScene = function(s, t, ctx) {
+        var core = ctx.core, full = this.full(), still = this.still(), succ = this.successAge();
+        var nameMode = core.mode !== "password" && core.mode !== "success";
+        var dark = core.ev === "badpass" && core.evAge() < 0.6;
+        var rate = still ? 0 : succ >= 0 ? 24 : full ? 8 : 4;
+        var phase = Math.floor(t * rate);
+        this.setLayer(s, "marquee");
+        s.fill(0, 0, SCENE_W, 10, " ", 7, BOARD);
+        var title = this.boardName(), tw = bigWordWidth(title);
+        var tx = Math.max(2, Math.floor((SCENE_W - tw) / 2));
+        s.center(1, "N O W   S H O W I N G", mix(CREAM2, BOARD, 0.4), BOARD);
+        bigWord(s, title.substr(0, 12), tx, 2, function(x3) {
+          return dark ? rgb(80, 70, 60) : mix(CREAM2, rgb(255, 200, 120), (x3 + phase) % 12 / 12);
+        }, false);
+        var line = succ >= 0 ? "WELCOME " + core.userName().toUpperCase() : nameMode ? core.field.toUpperCase() : core.userName().toUpperCase() + (core.mode === "password" ? " - ADMIT ONE" : "");
+        if (!line)
+          line = "TONIGHT: " + (this.doors.length ? this.doors.join(" / ").toUpperCase() : "CHAT, MAIL, GAMES");
+        var spaced = "";
+        for (var i_1 = 0; i_1 < Math.min(36, line.length); i_1++)
+          spaced += line.charAt(i_1) + " ";
+        s.center(8, spaced, dark ? rgb(90, 40, 40) : RED, BOARD);
+        this.setLayer(s, "bulbs");
+        var bulb = function(x3, y2, i2) {
+          var on = !dark && (i2 + phase) % 3 === 0;
+          s.put(x3, y2, on ? SQUARE : BULLET, on ? BULB_ON : BULB_OFF, BOARD);
+        };
+        var i = 0;
+        for (var x2 = 0; x2 < SCENE_W; x2++)
+          bulb(x2, 0, i++);
+        for (var y = 1; y < 9; y++)
+          bulb(SCENE_W - 1, y, i++);
+        for (var x2 = SCENE_W - 1; x2 >= 0; x2--)
+          bulb(x2, 9, i++);
+        for (var y = 8; y > 0; y--)
+          bulb(0, y, i++);
+        this.setLayer(s, "scene");
+        s.fill(0, 10, SCENE_W, 8, FULL, rgb(48, 40, 52));
+        var poster = function(x3, head, body) {
+          s.fill(x3, 11, 20, 6, " ", 7, rgb(60, 20, 30));
+          s.box(x3, 11, 20, 6, rgb(200, 170, 90), rgb(60, 20, 30));
+          s.text(x3 + 2, 12, head, rgb(250, 220, 120), rgb(60, 20, 30));
+          for (var k = 0; k < body.length && k < 3; k++)
+            s.text(x3 + 2, 13 + k, body[k], rgb(220, 200, 180), rgb(60, 20, 30));
+        };
+        poster(4, "NOW PLAYING", this.doors.length ? this.doors.slice(0, 3) : ["chat", "mail", "games"]);
+        poster(56, "INSIDE TONIGHT", [this.online + " caller" + (this.online === 1 ? "" : "s"), "open all night"]);
+        var gap = succ >= 0 ? Math.min(DOOR_W / 2, Math.floor(succ * 6)) : 0;
+        for (var y = DOOR_Y; y < DOOR_Y + DOOR_H; y++)
+          for (var x2 = DOOR_X; x2 < DOOR_X + DOOR_W; x2++) {
+            var inGap = x2 >= DOOR_X + DOOR_W / 2 - gap && x2 < DOOR_X + DOOR_W / 2 + gap;
+            if (inGap) {
+              s.put(x2, y, y === DOOR_Y + DOOR_H - 1 ? LOWER : " ", rgb(255, 220, 140), rgb(255, 200, 90));
+              continue;
+            }
+            var glass = y > DOOR_Y && y < DOOR_Y + DOOR_H - 2 && x2 !== DOOR_X + DOOR_W / 2 - 1 && x2 !== DOOR_X + DOOR_W / 2;
+            s.put(x2, y, glass ? SHADE_M : FULL, glass ? rgb(70, 90, 110) : rgb(120, 90, 40), glass ? rgb(30, 36, 44) : null);
+          }
+        s.text(DOOR_X + 7, DOOR_Y - 1, succ >= 0 ? "ENTER" : "LOBBY", rgb(255, 230, 120), rgb(48, 40, 52));
+        var booth = rgb(24, 20, 28);
+        s.fill(22, 18, 36, 5, " ", 7, booth);
+        s.box(21, 18, 38, 5, rgb(200, 170, 90), booth);
+        s.text(23, 18, " BOX OFFICE ", rgb(250, 220, 120), booth);
+        s.text(23, 19, "name", rgb(150, 130, 110), booth);
+        s.text(29, 19, nameMode ? core.field.substr(0, 28) : core.userName(), nameMode ? CREAM2 : rgb(200, 190, 170), booth);
+        if (nameMode)
+          this.cursorAt(29 + Math.min(28, core.field.length), 19);
+        s.text(23, 20, core.mode === "password" ? "pass" : "", rgb(150, 130, 110), booth);
+        if (core.mode === "password") {
+          s.text(29, 20, mask(Math.min(28, core.field.length)), rgb(255, 200, 120), booth);
+          this.cursorAt(29 + Math.min(28, core.field.length), 20);
+        }
+        if (core.msg)
+          s.text(23, 21, core.msg.substr(0, 34), msgColor(core), booth);
+      };
+      return MarqueeView2;
+    })(ComposedView)
+  );
+
+  // build/views/platform.js
+  var TILE_A = rgb(214, 206, 180);
+  var TILE_B = rgb(196, 188, 164);
+  var GROUT = rgb(150, 142, 120);
+  var SIGN_BG = rgb(20, 40, 110);
+  var TRAIN_Y = 10;
+  var TRAIN_H = 5;
+  var TRACK_Y = 15;
+  var EDGE_Y = 17;
+  var LED_X = 46;
+  var LED_W = 32;
+  var PlatformView = (
+    /** @class */
+    (function(_super) {
+      __extends(PlatformView2, _super);
+      function PlatformView2() {
+        var _this = _super !== null && _super.apply(this, arguments) || this;
+        _this.id = "platform";
+        _this.name = "Platform";
+        _this.intro = "arrival";
+        _this.ambient = "platform";
+        _this.weight = 1;
+        _this.tiers = ["full", "lite", "static"];
+        _this.skin = { fg: 3, bg: 0, title: 15, hiFg: 0, hiBg: 3, barFg: 11 };
+        _this.depth = { bands: ["scene", "train", "wall", "backdrop"], depths: { scene: 0.08, train: 0.3, wall: 0.6, backdrop: 1 } };
+        _this.sounds = {
+          key: [{ w: "SQ", f: 2200, ms: 8 }],
+          badpass: [{ w: "SQ", f: 880, ms: 80 }, { w: "SQ", f: 880, ms: 80 }, { w: "SQ", f: 880, ms: 80 }],
+          success: [{ w: "SIN", f: 784, ms: 180 }, { w: "SIN", f: 659, ms: 180 }, { w: "SIN", f: 523, ms: 360 }]
+        };
+        _this.dest = "";
+        _this.msgs = 0;
+        _this.aboard = 0;
+        return _this;
+      }
+      PlatformView2.prototype.onReset = function(ctx) {
+        var d = ctx.rt.board.doorNames();
+        this.dest = (d[0] || "THE ARCADE").toUpperCase();
+        this.msgs = ctx.rt.board.newMessageCount();
+        this.aboard = ctx.rt.board.onlineNames().length;
+      };
+      PlatformView2.prototype.backdrop = function(g, t, ctx) {
+        for (var y = 0; y < g.rows - 2; y++) {
+          var sy = y - this.top;
+          if (sy < TRAIN_Y)
+            for (var x2 = 0; x2 < g.cols; x2++)
+              g.put(x2, y, x2 % 6 === 5 ? SHADE_L : " ", GROUT, (Math.floor(x2 / 6) + sy) % 2 ? TILE_A : TILE_B);
+          else if (sy < TRACK_Y)
+            g.fill(0, y, g.cols, 1, " ", 7, rgb(14, 14, 18));
+          else if (sy < EDGE_Y)
+            g.fill(0, y, g.cols, 1, sy === TRACK_Y ? H_DOUBLE : DOT, rgb(90, 90, 100), rgb(24, 22, 24));
+          else
+            g.fill(0, y, g.cols, 1, sy === EDGE_Y ? SHADE_M : FULL, sy === EDGE_Y ? rgb(230, 190, 30) : rgb(70, 68, 72), sy === EDGE_Y ? rgb(90, 80, 60) : null);
+        }
+        void t;
+        void ctx;
+      };
+      PlatformView2.prototype.drawScene = function(s, t, ctx) {
+        var core = ctx.core, full = this.full(), still = this.still(), succ = this.successAge(), now = ctx.rt.clock.now();
+        var nameMode = core.mode !== "password" && core.mode !== "success";
+        var bad = core.ev === "badpass" && core.evAge() < 1.5;
+        this.setLayer(s, "wall");
+        s.fill(0, 3, SCENE_W, 3, " ", 7, SIGN_BG);
+        s.fill(0, 3, SCENE_W, 1, UPPER, rgb(230, 230, 240), SIGN_BG);
+        s.fill(0, 5, SCENE_W, 1, LOWER, rgb(230, 230, 240), SIGN_BG);
+        var spaced = "";
+        var nm = this.boardName();
+        for (var i = 0; i < nm.length; i++)
+          spaced += nm.charAt(i) + " ";
+        s.center(4, " " + spaced, rgb(255, 255, 255), SIGN_BG);
+        s.text(3, 7, " WAY OUT  ", rgb(240, 240, 240), rgb(30, 110, 50));
+        s.text(3, 8, this.aboard + " aboard tonight", GROUT, null);
+        s.text(SCENE_W - 20, 8, this.msgs + " new in the mail", GROUT, null);
+        s.fill(LED_X - 1, 0, LED_W + 2, 3, " ", 7, rgb(10, 10, 12));
+        var led = rgb(255, 150, 30);
+        if (bad) {
+          if (Math.floor(core.evAge() * 6) % 2 === 0)
+            s.text(LED_X, 1, "MIND THE GAP", rgb(255, 60, 40), rgb(10, 10, 12));
+        } else if (succ >= 0) {
+          s.text(LED_X, 1, this.dest.substr(0, 20), led, rgb(10, 10, 12));
+          s.text(LED_X + LED_W - 7, 1, "HERE", rgb(120, 255, 120), rgb(10, 10, 12));
+        } else {
+          var msg = "NEXT TRAIN  " + this.dest + "  " + clock(now) + "    ";
+          var off = still ? 0 : Math.floor(t * (full ? 6 : 3)) % msg.length;
+          var shown = "";
+          for (var i = 0; i < LED_W; i++)
+            shown += msg.charAt((off + i) % msg.length);
+          s.text(LED_X, 1, shown, led, rgb(10, 10, 12));
+        }
+        this.setLayer(s, "train");
+        for (var y = TRAIN_Y; y < TRAIN_Y + TRAIN_H; y++)
+          s.fill(70, y, 10, 1, " ", 7, rgb(6, 6, 8));
+        if (succ < 0) {
+          var near = nameMode ? Math.min(0.4, core.field.length * 0.04) : Math.min(1, 0.4 + core.field.length * 0.08);
+          var glow = mix(rgb(30, 30, 20), rgb(255, 245, 200), near);
+          s.put(74, TRAIN_Y + 2, near > 0.05 ? "\xF9" : " ", glow, rgb(6, 6, 8));
+          s.put(77, TRAIN_Y + 2, near > 0.05 ? "\xF9" : " ", glow, rgb(6, 6, 8));
+          if (near > 0.5)
+            for (var x2 = 60; x2 < 74; x2++)
+              s.put(x2, TRAIN_Y + 2, SHADE_L, mix(rgb(6, 6, 8), glow, (near - 0.5) * (x2 - 60) / 14 * 0.6), null);
+        } else {
+          var k = Math.min(1, succ / 2.2), ease = 1 - (1 - k) * (1 - k) * (1 - k);
+          var x0 = Math.round(SCENE_W + 4 - ease * (SCENE_W + 4));
+          var body = rgb(200, 30, 30), roof = rgb(150, 150, 160), win = rgb(255, 230, 150);
+          for (var car = 0; car < 3; car++) {
+            var cx = x0 + car * 28;
+            s.fill(cx, TRAIN_Y, 27, 1, UPPER, roof, null);
+            s.fill(cx, TRAIN_Y + 1, 27, 3, FULL, body);
+            for (var w = 0; w < 4; w++)
+              s.fill(cx + 2 + w * 7, TRAIN_Y + 1, 4, 1, SHADE_M, win, rgb(60, 50, 40));
+            var open = succ > 2.6 ? Math.min(2, Math.floor((succ - 2.6) * 4)) : 0;
+            var dx = cx + 13 - open, dw = 2 + open * 2;
+            s.fill(cx + 13, TRAIN_Y + 1, 2, 3, open ? " " : SHADE_D, rgb(120, 20, 20), open ? rgb(255, 235, 180) : null);
+            if (open)
+              s.fill(dx, TRAIN_Y + 1, dw, 3, " ", 7, rgb(255, 235, 180));
+            for (var wh = 0; wh < 4; wh++)
+              s.put(cx + 3 + wh * 7, TRAIN_Y + 4, "o", rgb(80, 80, 90), rgb(14, 14, 18));
+            if (succ > 3 && car === 1)
+              s.text(cx + 3, TRAIN_Y + 2, "WELCOME ABOARD", rgb(255, 240, 200), body);
+          }
+          if (succ < 2.2) {
+            s.put(x0 - 1, TRAIN_Y + 2, "\xF9", rgb(255, 245, 200), null);
+            s.put(x0 - 2, TRAIN_Y + 3, "\xF9", rgb(255, 245, 200), null);
+          }
+        }
+        this.setLayer(s, "scene");
+        var face = rgb(30, 34, 44);
+        s.fill(3, 18, 44, 5, " ", 7, face);
+        s.box(2, 18, 46, 5, rgb(120, 140, 170), face);
+        s.text(4, 18, " TICKETS ", rgb(200, 220, 255), face);
+        s.text(4, 19, "passenger", rgb(130, 150, 180), face);
+        s.text(15, 19, nameMode ? core.field.substr(0, 30) : core.userName(), nameMode ? rgb(255, 255, 255) : rgb(210, 220, 230), face);
+        if (nameMode)
+          this.cursorAt(15 + Math.min(30, core.field.length), 19);
+        s.text(4, 20, core.mode === "password" ? "pin" : "", rgb(130, 150, 180), face);
+        if (core.mode === "password") {
+          s.text(15, 20, mask(Math.min(30, core.field.length)), rgb(255, 230, 150), face);
+          this.cursorAt(15 + Math.min(30, core.field.length), 20);
+        }
+        if (succ >= 0)
+          s.text(15, 20, "ticket issued", rgb(120, 255, 120), face);
+        if (core.msg)
+          s.text(4, 21, core.msg.substr(0, 42), msgColor(core), face);
+        s.fill(52, 20, 24, 1, UPPER, rgb(120, 90, 50), null);
+        s.fill(52, 21, 24, 1, FULL, rgb(120, 90, 50));
+        s.put(53, 22, FULL, rgb(80, 60, 40));
+        s.put(74, 22, FULL, rgb(80, 60, 40));
+        s.text(56, 19, "please stand behind", rgb(130, 130, 140), null);
+      };
+      return PlatformView2;
+    })(ComposedView)
+  );
+
+  // build/views/darkroom.js
+  var TRAY_X = 8;
+  var TRAY_Y = 4;
+  var TRAY_W = 64;
+  var TRAY_H = 12;
+  function grain(x2, y) {
+    var n = Math.sin(x2 * 12.9898 + y * 78.233) * 43758.5453;
+    return n - Math.floor(n);
+  }
+  var DarkroomView = (
+    /** @class */
+    (function(_super) {
+      __extends(DarkroomView2, _super);
+      function DarkroomView2() {
+        var _this = _super !== null && _super.apply(this, arguments) || this;
+        _this.id = "darkroom";
+        _this.name = "Darkroom";
+        _this.intro = "shutter";
+        _this.ambient = "darkroom";
+        _this.weight = 1;
+        _this.tiers = ["full", "lite", "static"];
+        _this.skin = { fg: 4, bg: 0, title: 12, hiFg: 0, hiBg: 4, barFg: 12 };
+        _this.depth = { bands: ["scene", "tray", "bench", "backdrop"], depths: { scene: 0.08, tray: 0.3, bench: 0.6, backdrop: 1 } };
+        _this.sounds = {
+          key: [{ w: "SIN", f: 1400, ms: 10 }],
+          badpass: [{ w: "SAW", f: 160, ms: 90 }, { w: "SAW", f: 120, ms: 200 }],
+          success: [{ w: "SQ", f: 2e3, ms: 15 }, { w: "SIN", f: 660, ms: 400 }]
+        };
+        _this.startedAt = 0;
+        _this.sloshAt = -1;
+        _this.ripples = [];
+        return _this;
+      }
+      DarkroomView2.prototype.onReset = function(ctx) {
+        this.startedAt = ctx.rt.clock.now();
+        this.sloshAt = -1;
+        this.ripples = [];
+      };
+      DarkroomView2.prototype.onEvent = function(e, ctx) {
+        var now = ctx.rt.clock.now();
+        if (e === "badpass")
+          this.sloshAt = now;
+        if (e === "key")
+          this.ripples.push([TRAY_X + 2 + Math.floor(this.rnd() * (TRAY_W - 4)), TRAY_Y + 1 + Math.floor(this.rnd() * (TRAY_H - 2)), now]);
+      };
+      DarkroomView2.prototype.backdrop = function(g, t, ctx) {
+        var lit = this.successAge() >= 0;
+        for (var y = 0; y < g.rows - 2; y++)
+          g.fill(0, y, g.cols, 1, " ", 7, lit ? rgb(40, 40, 44) : rgb(16, 4, 4));
+        void t;
+        void ctx;
+      };
+      DarkroomView2.prototype.drawScene = function(s, t, ctx) {
+        var core = ctx.core, full = this.full(), still = this.still(), succ = this.successAge(), now = ctx.rt.clock.now();
+        var nameMode = core.mode !== "password" && core.mode !== "success";
+        var lit = succ >= 0;
+        var safe = function(k) {
+          return lit ? mix(rgb(40, 40, 44), rgb(240, 236, 228), k) : mix(rgb(20, 4, 4), rgb(255, 70, 50), k);
+        };
+        var ink = function(k) {
+          return lit ? mix(rgb(230, 226, 218), rgb(20, 20, 24), k) : mix(rgb(120, 20, 16), rgb(255, 120, 90), 1 - k);
+        };
+        this.setLayer(s, "bench");
+        s.fill(0, 0, SCENE_W, 1, "\xC4", safe(0.5));
+        for (var p = 0; p < 6; p++) {
+          var x2 = 5 + p * 13;
+          s.put(x2 + 3, 0, "\xC2", safe(0.7));
+          s.fill(x2, 1, 7, 2, SHADE_M, safe(0.35), safe(0.08));
+        }
+        this.setLayer(s, "tray");
+        s.box(TRAY_X - 1, TRAY_Y - 1, TRAY_W + 2, TRAY_H + 2, safe(0.6), safe(0.05));
+        s.fill(TRAY_X, TRAY_Y, TRAY_W, TRAY_H, " ", 7, safe(0.1));
+        var dev = Math.min(1, (now - this.startedAt) / 7e3 + core.field.length * 0.04 + (core.mode === "password" ? 0.3 : 0));
+        var title = this.boardName().substr(0, 10), tw = bigWordWidth(title), tx = TRAY_X + Math.floor((TRAY_W - tw) / 2);
+        bigWord(s, title, tx, TRAY_Y + 2, function(x3, y2) {
+          var g = grain(x3, y2);
+          var k = lit ? 1 : Math.max(0, Math.min(1, (dev - g * 0.8) / 0.4));
+          return k <= 0.02 ? safe(0.1) : ink(k);
+        }, false);
+        var cap = nameMode ? core.field : core.userName();
+        s.text(tx, TRAY_Y + 9, cap.substr(0, 40), lit ? rgb(60, 60, 70) : rgb(170, 60, 50), safe(0.1));
+        if (nameMode)
+          this.cursorAt(tx + Math.min(40, cap.length), TRAY_Y + 9);
+        if (core.mode === "password") {
+          s.text(tx, TRAY_Y + 10, mask(Math.min(40, core.field.length)), rgb(200, 80, 60), safe(0.1));
+          this.cursorAt(tx + Math.min(40, core.field.length), TRAY_Y + 10);
+        }
+        if (lit)
+          s.text(tx, TRAY_Y + 10, "fixed. welcome back, " + core.userName(), rgb(40, 110, 60), safe(0.1));
+        s.curAmbient = true;
+        var slosh = this.sloshAt > 0 && now - this.sloshAt < 1200 ? 1 - (now - this.sloshAt) / 1200 : 0;
+        if (!still)
+          for (var x2 = TRAY_X; x2 < TRAY_X + TRAY_W; x2++) {
+            var wy = TRAY_Y + 1 + Math.floor((Math.sin(x2 * 0.4 + t * (full ? 2 : 1)) + 1) * (TRAY_H - 3) / 2 * (0.3 + slosh));
+            if (this.rnd() < 0.15 + slosh * 0.6)
+              s.put(x2, wy, "~", safe(0.3), null);
+          }
+        this.ripples = this.ripples.filter(function(r2) {
+          return now - r2[2] < 900;
+        });
+        for (var i = 0; i < this.ripples.length; i++) {
+          var r = this.ripples[i], age = (now - r[2]) / 900, rad = 1 + age * 6;
+          for (var a = 0; a < Math.PI * 2; a += 0.35) {
+            var px = r[0] + Math.cos(a) * rad, py = r[1] + Math.sin(a) * rad / 2.2;
+            if (py > TRAY_Y && py < TRAY_Y + TRAY_H - 1 && px > TRAY_X && px < TRAY_X + TRAY_W - 1)
+              s.put(px, py, age < 0.4 ? "o" : "\xFA", safe(0.35), null);
+          }
+        }
+        s.curAmbient = false;
+        this.setLayer(s, "bench");
+        s.box(73, 4, 7, 3, safe(0.5), safe(0.05));
+        s.text(74, 5, clock(now), lit ? rgb(60, 200, 90) : rgb(255, 90, 60), safe(0.05));
+        var labels = ["DEV", "STOP", "FIX"];
+        for (var b = 0; b < 3; b++) {
+          var y = 8 + b * 3;
+          s.text(74, y, UPPER + UPPER + UPPER + UPPER, safe(0.45));
+          s.text(74, y + 1, labels[b], lit && b === 2 ? rgb(40, 140, 70) : safe(0.6), safe(0.15));
+        }
+        s.put(73, 16, V_LINE, safe(0.4));
+        s.put(79, 16, V_LINE, safe(0.4));
+        s.fill(0, 17, SCENE_W, 1, UPPER, safe(0.35), safe(0.05));
+        s.fill(0, 18, SCENE_W, 5, SHADE_D, safe(0.2), safe(0.04));
+        s.fill(TRAY_X, 18, TRAY_W, 4, " ", 7, safe(0.08));
+        s.box(TRAY_X - 1, 18, TRAY_W + 2, 5, safe(0.55), safe(0.08));
+        s.text(TRAY_X + 1, 18, lit ? " LIGHTS ON " : " SAFELIGHT ON ", lit ? rgb(255, 240, 200) : rgb(255, 90, 60), safe(0.08));
+        s.text(TRAY_X + 2, 19, nameMode ? "write your name on the print and press Enter" : core.mode === "password" ? "now the password, under it" : "the print is fixed", safe(0.7), safe(0.08));
+        if (core.msg)
+          s.text(TRAY_X + 2, 20, core.msg.substr(0, TRAY_W - 4), core.msgKind === "bad" ? rgb(255, 110, 80) : core.msgKind === "ok" ? lit ? rgb(40, 140, 70) : rgb(255, 170, 120) : safe(0.8), safe(0.08));
+        s.text(TRAY_X + 2, 21, "developer " + Math.round(dev * 100) + "%", safe(0.5), safe(0.08));
+        void SHADE_L;
+        void LOWER;
+        void FULL;
+      };
+      return DarkroomView2;
+    })(ComposedView)
+  );
+
+  // build/views/campfire.js
+  var FIRE_X = 40;
+  var FIRE_BASE = 16;
+  var FIRE_W = 9;
+  var FIRE_H = 8;
+  var SIGN_X2 = 54;
+  var SIGN_Y2 = 11;
+  var SIGN_W2 = 25;
+  var PINE = rgb(10, 42, 22);
+  var PINE_LIT = rgb(60, 70, 30);
+  var GROUND = rgb(40, 32, 22);
+  var CampfireView = (
+    /** @class */
+    (function(_super) {
+      __extends(CampfireView2, _super);
+      function CampfireView2() {
+        var _this = _super !== null && _super.apply(this, arguments) || this;
+        _this.id = "campfire";
+        _this.name = "Campfire";
+        _this.intro = "match";
+        _this.ambient = "fire";
+        _this.weight = 1;
+        _this.tiers = ["full", "lite", "static"];
+        _this.skin = { fg: 6, bg: 0, title: 14, hiFg: 0, hiBg: 6, barFg: 14 };
+        _this.depth = { bands: ["scene", "sparks", "fire", "trees", "backdrop"], depths: { scene: 0.08, sparks: 0.18, fire: 0.35, trees: 0.65, backdrop: 1 } };
+        _this.sounds = {
+          key: [{ w: "SQ", f: 3e3, ms: 6 }],
+          badpass: [{ w: "SAW", f: 110, ms: 250 }],
+          success: [{ w: "SIN", f: 330, ms: 200 }, { w: "SIN", f: 415, ms: 200 }, { w: "SIN", f: 494, ms: 400 }]
+        };
+        _this.stars = [];
+        _this.sparks = [];
+        return _this;
+      }
+      CampfireView2.prototype.onReset = function() {
+        this.stars = [];
+        this.sparks = [];
+        for (var i = 0; i < 50; i++)
+          this.stars.push([Math.floor(this.rnd() * SCENE_W), Math.floor(this.rnd() * 9), this.rnd()]);
+      };
+      CampfireView2.prototype.onEvent = function(e, ctx) {
+        var now = ctx.rt.clock.now();
+        if (e === "key")
+          for (var i = 0; i < 3; i++)
+            this.sparks.push({ x: FIRE_X - 3 + this.rnd() * 6, y: FIRE_BASE - 4 - this.rnd() * 3, vx: (this.rnd() - 0.5) * 3, at: now });
+      };
+      CampfireView2.prototype.pine = function(s, cx, base, h, lit) {
+        for (var r = 0; r < h; r++) {
+          var w = 1 + Math.floor(r * 2.2 / 2) * 2 + r % 2;
+          var y = base - h + 1 + r;
+          s.fill(cx - Math.floor(w / 2), y, w, 1, r % 3 === 2 ? SHADE_D : FULL, mix(PINE, PINE_LIT, lit * (1 - r / h) * 0.6));
+        }
+        s.put(cx, base + 1, FULL, rgb(50, 36, 24));
+      };
+      CampfireView2.prototype.backdrop = function(g, t, ctx) {
+        for (var y = 0; y < g.rows - 2; y++) {
+          var sy = y - this.top;
+          if (sy >= 17)
+            g.fill(0, y, g.cols, 1, sy === 17 ? UPPER : SHADE_L, sy === 17 ? GROUND : rgb(28, 24, 18), sy === 17 ? 0 : GROUND);
+        }
+        g.curAmbient = true;
+        for (var i = 0; i < 40; i++) {
+          var x2 = i * 29 % g.cols, y = i * 11 % Math.max(1, this.top + 8);
+          if (y < this.top)
+            g.put(x2, y, DOT, rgb(140, 140, 160));
+        }
+        void t;
+        void ctx;
+      };
+      CampfireView2.prototype.drawScene = function(s, t, ctx) {
+        var core = ctx.core, full = this.full(), still = this.still(), succ = this.successAge(), now = ctx.rt.clock.now();
+        var nameMode = core.mode !== "password" && core.mode !== "success";
+        var gutter = core.ev === "badpass" && core.evAge() < 1.2 ? 0.35 : 1;
+        var flare = succ >= 0 ? 1.35 : gutter;
+        var flick = still ? 1 : 0.85 + 0.15 * Math.sin(t * 9) * Math.sin(t * 5.3);
+        this.setLayer(s, "trees");
+        for (var i = 0; i < this.stars.length; i++) {
+          var st = this.stars[i];
+          s.put(st[0], st[1], st[2] > 0.85 ? "*" : DOT, !full || st[2] > 0.4 || Math.floor(t * 2 + st[2] * 20) % 3 ? rgb(190, 190, 210) : rgb(90, 90, 110));
+        }
+        s.text(68, 1, "(", rgb(230, 230, 200));
+        s.put(69, 1, FULL, rgb(230, 230, 200));
+        var trees = [[5, 15, 11], [15, 16, 8], [25, 14, 7], [63, 13, 6], [72, 15, 10], [78, 14, 7]];
+        for (var i = 0; i < trees.length; i++) {
+          var tr = trees[i];
+          this.pine(s, tr[0], tr[1], tr[2], Math.max(0, 1 - Math.abs(tr[0] - FIRE_X) / 40) * flare);
+        }
+        for (var y = 17; y < 23; y++)
+          for (var x2 = 0; x2 < SCENE_W; x2++) {
+            var d = Math.sqrt((x2 - FIRE_X) / 2 * ((x2 - FIRE_X) / 2) + (y - FIRE_BASE) * (y - FIRE_BASE));
+            var k = Math.max(0, 1 - d / 14) * flare * flick;
+            s.put(x2, y, y === 17 ? UPPER : k > 0.5 ? SHADE_M : SHADE_L, mix(GROUND, rgb(220, 120, 40), k * 0.8), mix(rgb(28, 24, 18), rgb(90, 50, 20), k * 0.6));
+          }
+        this.setLayer(s, "fire");
+        s.fill(FIRE_X - 6, FIRE_BASE + 1, 13, 1, UPPER, rgb(110, 70, 30), rgb(60, 36, 16));
+        s.fill(FIRE_X - 5, FIRE_BASE + 2, 11, 1, FULL, rgb(80, 50, 24));
+        s.curAmbient = true;
+        for (var y = FIRE_BASE - FIRE_H; y <= FIRE_BASE; y++)
+          for (var x2 = FIRE_X - FIRE_W; x2 <= FIRE_X + FIRE_W; x2++) {
+            var dx = (x2 - FIRE_X) / FIRE_W, dy = (FIRE_BASE - y) / FIRE_H;
+            var shape = Math.max(0, 1 - dx * dx * (1 + dy * 2.5) - dy * dy * 0.9);
+            var n = still ? 0.6 : this.rnd();
+            var k = shape * (0.5 + 0.7 * n) * flare * flick;
+            if (k < 0.12)
+              continue;
+            var ch = k > 0.8 ? FULL : k > 0.55 ? SHADE_D : k > 0.3 ? SHADE_M : SHADE_L;
+            var col = k > 0.9 ? rgb(255, 250, 200) : mix(rgb(200, 30, 10), rgb(255, 210, 60), Math.min(1, k));
+            s.put(x2, y, ch, col, mix(rgb(28, 24, 18), rgb(120, 30, 10), Math.min(1, k) * 0.5));
+          }
+        this.setLayer(s, "sparks");
+        if (full && this.rnd() < 0.5 * flare)
+          this.sparks.push({ x: FIRE_X - 2 + this.rnd() * 4, y: FIRE_BASE - 5, vx: (this.rnd() - 0.5) * 2, at: now });
+        this.sparks = this.sparks.filter(function(p2) {
+          return now - p2.at < 1600;
+        });
+        for (var i = 0; i < this.sparks.length; i++) {
+          var p = this.sparks[i], age = (now - p.at) / 1e3;
+          s.put(p.x + p.vx * age + Math.sin(age * 7 + p.x) * 0.8, p.y - age * 5, age < 0.6 ? BULLET : DOT, mix(rgb(255, 220, 90), rgb(120, 50, 20), age / 1.6));
+        }
+        s.curAmbient = false;
+        this.setLayer(s, "scene");
+        var glow = Math.min(1, 0.55 + 0.45 * flare * flick);
+        var board = mix(rgb(30, 22, 14), rgb(90, 62, 30), glow), edge = mix(rgb(90, 70, 40), rgb(210, 160, 90), glow), paper = mix(rgb(120, 110, 90), rgb(240, 225, 190), glow);
+        s.fill(SIGN_X2, SIGN_Y2, SIGN_W2, 7, " ", 7, board);
+        s.box(SIGN_X2, SIGN_Y2, SIGN_W2, 7, edge, board);
+        s.put(SIGN_X2 + 12, SIGN_Y2 + 7, V_DOUBLE, edge);
+        s.put(SIGN_X2 + 12, SIGN_Y2 + 8, V_DOUBLE, edge);
+        s.text(SIGN_X2 + 2, SIGN_Y2 + 1, succ >= 0 ? "WELCOME TO THE CIRCLE" : "TRAIL REGISTER", succ >= 0 ? rgb(170, 255, 170) : paper, board);
+        s.text(SIGN_X2 + 2, SIGN_Y2 + 2, this.boardName().substr(0, SIGN_W2 - 4), mix(paper, board, 0.4), board);
+        s.text(SIGN_X2 + 2, SIGN_Y2 + 3, "hiker", mix(paper, board, 0.4), board);
+        s.text(SIGN_X2 + 8, SIGN_Y2 + 3, nameMode ? core.field.substr(0, 15) : core.userName().substr(0, 15), paper, board);
+        if (nameMode)
+          this.cursorAt(SIGN_X2 + 8 + Math.min(15, core.field.length), SIGN_Y2 + 3);
+        s.text(SIGN_X2 + 2, SIGN_Y2 + 4, core.mode === "password" ? "word" : "", mix(paper, board, 0.4), board);
+        if (core.mode === "password") {
+          s.text(SIGN_X2 + 8, SIGN_Y2 + 4, mask(Math.min(15, core.field.length)), rgb(255, 200, 120), board);
+          this.cursorAt(SIGN_X2 + 8 + Math.min(15, core.field.length), SIGN_Y2 + 4);
+        }
+        if (core.msg)
+          s.text(SIGN_X2 + 2, SIGN_Y2 + 5, core.msg.substr(0, SIGN_W2 - 4), msgColor(core), board);
+        s.fill(22, 19, 6, 1, FULL, rgb(90, 62, 36));
+        s.fill(21, 20, 7, 1, FULL, rgb(70, 48, 28));
+      };
+      return CampfireView2;
+    })(ComposedView)
+  );
+
+  // build/views/storm.js
+  var WIN_X = 8;
+  var WIN_Y = 1;
+  var WIN_W = 64;
+  var WIN_H = 15;
+  var SKY = rgb(10, 12, 26);
+  var HILL = rgb(16, 20, 30);
+  var FRAME = rgb(70, 50, 36);
+  var StormView = (
+    /** @class */
+    (function(_super) {
+      __extends(StormView2, _super);
+      function StormView2() {
+        var _this = _super !== null && _super.apply(this, arguments) || this;
+        _this.id = "storm";
+        _this.name = "Storm";
+        _this.intro = "thunder";
+        _this.ambient = "storm";
+        _this.weight = 1;
+        _this.tiers = ["full", "lite", "static"];
+        _this.skin = { fg: 7, bg: 0, title: 15, hiFg: 0, hiBg: 4, barFg: 11 };
+        _this.depth = { bands: ["scene", "rain", "window", "backdrop"], depths: { scene: 0.08, rain: 0.22, window: 0.5, backdrop: 1 } };
+        _this.sounds = {
+          key: [{ w: "SIN", f: 1e3, ms: 10 }],
+          badpass: [{ w: "SAW", f: 60, ms: 500 }],
+          success: [{ w: "SIN", f: 392, ms: 250 }, { w: "SIN", f: 523, ms: 500 }]
+        };
+        _this.flashAt = -1e4;
+        _this.nextFlash = 0;
+        _this.boltX = 30;
+        _this.lean = 0;
+        _this.lights = [];
+        return _this;
+      }
+      StormView2.prototype.onReset = function(ctx) {
+        this.nextFlash = ctx.rt.clock.now() + 2500 + this.rnd() * 5e3;
+        this.flashAt = -1e4;
+        this.lean = 0;
+        this.lights = [];
+        for (var i = 0; i < 12; i++)
+          this.lights.push([WIN_X + 2 + Math.floor(this.rnd() * (WIN_W - 4)), WIN_Y + 9 + Math.floor(this.rnd() * 3), this.rnd()]);
+      };
+      StormView2.prototype.onEvent = function(e, ctx) {
+        var now = ctx.rt.clock.now();
+        if (e === "badpass") {
+          this.flashAt = now;
+          this.boltX = WIN_X + 4 + Math.floor(this.rnd() * (WIN_W - 8));
+        }
+        if (e === "key")
+          this.lean = this.rnd() < 0.5 ? -1 : 1;
+      };
+      StormView2.prototype.backdrop = function(g, t, ctx) {
+        for (var y = 0; y < g.rows - 2; y++) {
+          var sy = y - this.top;
+          g.fill(0, y, g.cols, 1, sy >= 16 ? SHADE_D : (sy + 1) % 3 === 0 ? SHADE_L : " ", rgb(50, 40, 34), sy >= 16 ? rgb(34, 26, 22) : rgb(28, 24, 24));
+        }
+        void t;
+        void ctx;
+      };
+      StormView2.prototype.drawScene = function(s, t, ctx) {
+        var core = ctx.core, full = this.full(), still = this.still(), succ = this.successAge(), now = ctx.rt.clock.now();
+        var nameMode = core.mode !== "password" && core.mode !== "success";
+        if (!still && now > this.nextFlash && succ < 0) {
+          this.flashAt = now;
+          this.boltX = WIN_X + 4 + Math.floor(this.rnd() * (WIN_W - 8));
+          this.nextFlash = now + 4e3 + this.rnd() * 7e3;
+        }
+        var flashAge = (now - this.flashAt) / 1e3;
+        var flash = flashAge >= 0 && flashAge < 0.35 ? flashAge < 0.08 ? 1 : 0.6 * (1 - flashAge / 0.35) : 0;
+        var ease = succ >= 0 ? Math.max(0.15, 1 - succ / 3) : 1;
+        this.setLayer(s, "window");
+        var sky = mix(SKY, rgb(200, 210, 240), flash), hill = mix(HILL, rgb(60, 70, 90), flash);
+        s.fill(WIN_X, WIN_Y, WIN_W, WIN_H, " ", 7, sky);
+        for (var x2 = WIN_X; x2 < WIN_X + WIN_W; x2++) {
+          var h = 10 + Math.round(Math.sin(x2 * 0.11) * 1.5 + Math.sin(x2 * 0.31 + 1) * 1.2);
+          for (var y = WIN_Y + h; y < WIN_Y + WIN_H; y++)
+            s.put(x2, y, y === WIN_Y + h ? UPPER : FULL, hill, sky);
+        }
+        for (var i = 0; i < this.lights.length; i++) {
+          var l = this.lights[i];
+          if (!full || Math.floor(t * 2 + l[2] * 10) % 5)
+            s.put(l[0], l[1], DOT, rgb(220, 190, 90), null);
+        }
+        if (flashAge >= 0 && flashAge < 0.14) {
+          var bx = this.boltX;
+          for (var y = WIN_Y; y < WIN_Y + 9; y++) {
+            s.put(bx, y, y % 2 ? "\\" : "/", rgb(255, 255, 255), sky);
+            bx += Math.floor(Math.sin(y * 3.7 + this.boltX) * 2);
+            bx = Math.max(WIN_X + 1, Math.min(WIN_X + WIN_W - 2, bx));
+          }
+        }
+        this.setLayer(s, "rain");
+        s.curAmbient = true;
+        var drops = still ? 0 : Math.floor((full ? 70 : 35) * ease);
+        for (var i = 0; i < drops; i++) {
+          var sp = 14 + i % 5 * 4, x2 = WIN_X + 1 + (i * 37 + Math.floor(t * 3)) % (WIN_W - 2), y = WIN_Y + (i * 11 + Math.floor(t * sp)) % WIN_H;
+          s.put(x2, y, i % 3 ? "/" : SHADE_L, mix(rgb(80, 100, 140), rgb(200, 215, 240), flash), null);
+        }
+        s.curAmbient = false;
+        this.setLayer(s, "window");
+        s.box(WIN_X - 1, WIN_Y - 1, WIN_W + 2, WIN_H + 2, FRAME, FRAME);
+        for (var y = WIN_Y; y < WIN_Y + WIN_H; y++)
+          s.put(WIN_X + WIN_W / 2 - 1, y, V_DOUBLE, FRAME, FRAME);
+        for (var x2 = WIN_X; x2 < WIN_X + WIN_W; x2++)
+          s.put(x2, WIN_Y + 7, H_DOUBLE, FRAME, FRAME);
+        s.fill(0, WIN_Y + WIN_H + 1, SCENE_W, 1, UPPER, rgb(100, 72, 50), rgb(28, 24, 24));
+        this.setLayer(s, "scene");
+        var cx = 12, flick = still ? 0 : Math.sin(t * 11) * 0.5 + Math.sin(t * 17);
+        var lx = cx + (full ? Math.round(this.lean * 0.6 + flick * 0.4) : 0);
+        if (full)
+          this.lean *= 0.9;
+        s.put(cx, WIN_Y + WIN_H, "\xB3", rgb(240, 230, 200), null);
+        s.put(cx, WIN_Y + WIN_H - 1, "\xB3", rgb(240, 230, 200), null);
+        s.put(lx, WIN_Y + WIN_H - 2, flick > 0.6 ? "^" : "*", rgb(255, 220, 90), null);
+        for (var x2 = cx - 6; x2 <= cx + 6; x2++)
+          s.put(x2, WIN_Y + WIN_H + 1, UPPER, mix(rgb(100, 72, 50), rgb(230, 170, 80), Math.max(0, 1 - Math.abs(x2 - cx) / 7) * 0.5), rgb(28, 24, 24));
+        var page = rgb(228, 216, 190), ink = rgb(50, 40, 40), desk = rgb(60, 42, 30);
+        s.fill(20, 17, 44, 6, FULL, desk);
+        s.fill(22, 18, 40, 4, " ", 7, page);
+        s.put(42, 18, LOWER, mix(page, desk, 0.4), page);
+        s.put(42, 19, "\xB3", mix(page, desk, 0.4), page);
+        s.put(42, 20, "\xB3", mix(page, desk, 0.4), page);
+        s.put(42, 21, "\xB3", mix(page, desk, 0.4), page);
+        s.text(23, 18, succ >= 0 ? "come in out of the rain," : "guest book", succ >= 0 ? rgb(40, 110, 60) : ink, page);
+        s.text(23, 19, "name", mix(ink, page, 0.5), page);
+        s.text(28, 19, nameMode ? core.field.substr(0, 13) : core.userName().substr(0, 13), ink, page);
+        if (nameMode)
+          this.cursorAt(28 + Math.min(13, core.field.length), 19);
+        s.text(23, 20, core.mode === "password" ? "word" : "", mix(ink, page, 0.5), page);
+        if (core.mode === "password") {
+          s.text(28, 20, mask(Math.min(13, core.field.length)), rgb(100, 40, 40), page);
+          this.cursorAt(28 + Math.min(13, core.field.length), 20);
+        }
+        if (succ >= 0)
+          s.text(44, 19, core.userName().substr(0, 17), rgb(40, 110, 60), page);
+        else
+          s.text(44, 19, this.boardName().substr(0, 17), mix(ink, page, 0.3), page);
+        if (core.msg)
+          s.text(44, 20, core.msg.substr(0, 17), core.msgKind === "bad" ? rgb(160, 40, 40) : msgColor(core) === 10 ? rgb(40, 110, 60) : mix(ink, page, 0.2), page);
+        if (core.msg && core.msg.length > 17)
+          s.text(44, 21, core.msg.substr(17, 17), core.msgKind === "bad" ? rgb(160, 40, 40) : mix(ink, page, 0.2), page);
+        void SHADE_M;
+      };
+      return StormView2;
+    })(ComposedView)
+  );
+
+  // build/views/newsroom.js
+  var PAPER_X = 6;
+  var PAPER_Y = 1;
+  var PAPER_W = 56;
+  var PAPER_H = 16;
+  var PAPER = rgb(236, 226, 200);
+  var INK2 = rgb(44, 42, 52);
+  var FAINT = rgb(120, 112, 100);
+  var STEEL = rgb(90, 92, 100);
+  var RED2 = rgb(170, 40, 40);
+  var CPS = 28;
+  var NewsroomView = (
+    /** @class */
+    (function(_super) {
+      __extends(NewsroomView2, _super);
+      function NewsroomView2() {
+        var _this = _super !== null && _super.apply(this, arguments) || this;
+        _this.id = "newsroom";
+        _this.name = "Newsroom";
+        _this.intro = "teletype";
+        _this.ambient = "newsroom";
+        _this.weight = 1;
+        _this.tiers = ["full", "lite", "static"];
+        _this.skin = { fg: 7, bg: 0, title: 15, hiFg: 0, hiBg: 7, barFg: 15 };
+        _this.depth = { bands: ["scene", "paper", "machine", "backdrop"], depths: { scene: 0.08, paper: 0.25, machine: 0.5, backdrop: 1 } };
+        _this.sounds = {
+          key: [{ w: "SQ", f: 2400, ms: 10 }],
+          back: [{ w: "SQ", f: 1600, ms: 10 }],
+          badpass: [{ w: "SQ", f: 2400, ms: 10 }, { w: "SQ", f: 2400, ms: 10 }, { w: "SQ", f: 2400, ms: 10 }, { w: "SQ", f: 2400, ms: 10 }],
+          success: [{ w: "SIN", f: 2637, ms: 300 }]
+        };
+        _this.preamble = [];
+        _this.startedAt = 0;
+        _this.lastKey = "";
+        _this.keyAt = 0;
+        _this.strikes = [];
+        return _this;
+      }
+      NewsroomView2.prototype.onReset = function(ctx) {
+        var b = ctx.rt.board, d = new Date(ctx.rt.clock.now());
+        var online = b.onlineNames().length, msgs = b.newMessageCount(), doors = b.doorNames();
+        this.preamble = [
+          "ZCZC " + b.name.toUpperCase().replace(/[^A-Z0-9]/g, "").substr(0, 6) + "001  " + d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate(),
+          b.name.toUpperCase() + " WIRE SERVICE  " + clock(ctx.rt.clock.now()),
+          "",
+          "BULLETIN -- " + online + " CALLER" + (online === 1 ? "" : "S") + " ONLINE, " + msgs + " NEW MESSAGE" + (msgs === 1 ? "" : "S"),
+          "OPEN TONIGHT: " + (doors.length ? doors.slice(0, 3).join(", ").toUpperCase() : "CHAT, MAIL, GAMES"),
+          "",
+          "OPERATOR: STATE YOUR NAME AND PRESS ENTER"
+        ];
+        this.startedAt = ctx.rt.clock.now();
+        this.strikes = [];
+        this.lastKey = "";
+      };
+      NewsroomView2.prototype.onEvent = function(e, ctx) {
+        var core = ctx.core;
+        if (e === "key") {
+          this.lastKey = core.field.slice(-1).toUpperCase();
+          this.keyAt = ctx.rt.clock.now();
+        }
+        if (e === "badpass")
+          this.strikes.push("XXXXXXXXXXXXXXXX  " + (core.msg || "NOT ACCEPTED").toUpperCase());
+        if (e === "found")
+          this.strikes = [];
+      };
+      NewsroomView2.prototype.backdrop = function(g, t, ctx) {
+        for (var y = 0; y < g.rows - 2; y++)
+          g.fill(0, y, g.cols, 1, (y + this.top) % 2 ? SHADE_L : " ", rgb(40, 44, 50), rgb(26, 28, 34));
+        void t;
+        void ctx;
+      };
+      NewsroomView2.prototype.drawScene = function(s, t, ctx) {
+        var core = ctx.core, full = this.full(), still = this.still(), succ = this.successAge(), now = ctx.rt.clock.now();
+        var nameMode = core.mode !== "password" && core.mode !== "success";
+        var budget = still ? 1e5 : Math.floor((now - this.startedAt) / 1e3 * CPS);
+        var lines = [];
+        var done = true;
+        for (var i = 0; i < this.preamble.length; i++) {
+          var ln = this.preamble[i];
+          if (budget >= ln.length) {
+            lines.push({ text: ln, col: INK2 });
+            budget -= ln.length + 1;
+          } else {
+            lines.push({ text: ln.substr(0, Math.max(0, budget)), col: INK2 });
+            done = false;
+            break;
+          }
+        }
+        var cursor = null;
+        if (done) {
+          lines.push({ text: "> " + (nameMode ? core.field : core.userName()), col: INK2 });
+          if (nameMode)
+            cursor = [2 + core.field.length, lines.length - 1];
+          for (var i = 0; i < this.strikes.length; i++)
+            lines.push({ text: this.strikes[i], col: RED2 });
+          if (core.mode === "password" || succ >= 0) {
+            lines.push({ text: "OPERATOR: STATE YOUR PASSWORD", col: INK2 });
+            lines.push({ text: "> " + (core.mode === "password" ? mask(core.field.length) : "********"), col: INK2 });
+            if (core.mode === "password")
+              cursor = [2 + core.field.length, lines.length - 1];
+          }
+          if (succ >= 0) {
+            lines.push({ text: "", col: INK2 });
+            lines.push({ text: "WELCOME " + core.userName().toUpperCase() + " -- PATCHING YOU THROUGH", col: rgb(30, 110, 50) });
+            lines.push({ text: "NNNN", col: INK2 });
+          } else if (core.msg && core.ev !== "badpass")
+            lines.push({ text: core.msg.toUpperCase(), col: core.msgKind === "bad" ? RED2 : FAINT });
+        }
+        var first = Math.max(0, lines.length - (PAPER_H - 1));
+        this.setLayer(s, "paper");
+        s.fill(PAPER_X, PAPER_Y, PAPER_W, PAPER_H, " ", 7, PAPER);
+        for (var x2 = PAPER_X; x2 < PAPER_X + PAPER_W; x2++) {
+          s.put(x2, PAPER_Y - 1, x2 % 2 ? LOWER : " ", PAPER, null);
+          s.put(x2, PAPER_Y + PAPER_H, UPPER, PAPER, null);
+        }
+        for (var y = PAPER_Y; y < PAPER_Y + PAPER_H; y += 2) {
+          s.put(PAPER_X, y, "o", FAINT, PAPER);
+          s.put(PAPER_X + PAPER_W - 1, y, "o", FAINT, PAPER);
+        }
+        for (var i = first; i < lines.length; i++) {
+          var ln = lines[i], y = PAPER_Y + 1 + i - first;
+          s.text(PAPER_X + 3, y, ln.text.substr(0, PAPER_W - 6), ln.col, PAPER);
+          if (i === lines.length - 1 && !cursor)
+            s.put(PAPER_X + 3 + Math.min(PAPER_W - 6, ln.text.length), y, !full || Math.floor(t * 5) % 2 ? FULL : " ", FAINT, PAPER);
+        }
+        if (cursor)
+          this.cursorAt(PAPER_X + 3 + Math.min(PAPER_W - 7, cursor[0]), PAPER_Y + 1 + cursor[1] - first);
+        this.setLayer(s, "machine");
+        s.fill(PAPER_X + PAPER_W + 2, PAPER_Y, 14, PAPER_H + 1, " ", 7, STEEL);
+        s.box(PAPER_X + PAPER_W + 2, PAPER_Y, 14, PAPER_H + 1, rgb(140, 142, 150), STEEL);
+        var spin = still ? 0 : Math.floor(t * (done ? 2 : 8)) % 4;
+        var reel = function(x3, y2) {
+          s.text(x3, y2, "/---\\", rgb(200, 200, 210), STEEL);
+          s.text(x3, y2 + 1, "| " + "|/-\\".charAt(spin) + " |", rgb(200, 200, 210), STEEL);
+          s.text(x3, y2 + 2, "\\---/", rgb(200, 200, 210), STEEL);
+        };
+        reel(PAPER_X + PAPER_W + 4, PAPER_Y + 1);
+        reel(PAPER_X + PAPER_W + 4, PAPER_Y + 5);
+        var lamp = function(y2, label, on, col) {
+          s.put(PAPER_X + PAPER_W + 4, y2, on ? SQUARE : BULLET, on ? col : rgb(60, 60, 66), STEEL);
+          s.text(PAPER_X + PAPER_W + 6, y2, label, rgb(200, 200, 210), STEEL);
+        };
+        lamp(PAPER_Y + 10, "LINE", true, rgb(110, 240, 120));
+        lamp(PAPER_Y + 11, "MOTOR", !done || core.evAge() < 0.3 || succ >= 0, rgb(255, 190, 60));
+        lamp(PAPER_Y + 12, "BELL", succ >= 0 ? Math.floor(t * 4) % 2 === 0 : core.ev === "badpass" && core.evAge() < 1, rgb(255, 80, 60));
+        s.text(PAPER_X + PAPER_W + 4, PAPER_Y + 14, this.boardName().substr(0, 10), rgb(230, 230, 240), STEEL);
+        s.text(PAPER_X + PAPER_W + 4, PAPER_Y + 15, "MODEL " + (ctx.rt.board.nodeNum || 1) + "5", rgb(150, 152, 160), STEEL);
+        this.setLayer(s, "scene");
+        s.fill(0, 18, SCENE_W, 5, FULL, rgb(44, 46, 54));
+        var rows = ["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"];
+        for (var r = 0; r < rows.length; r++) {
+          var row = rows[r], y = 19 + r, x0 = 12 + r * 2;
+          for (var k = 0; k < row.length; k++) {
+            var ch = row.charAt(k), hot = ch === this.lastKey && now - this.keyAt < 180;
+            s.text(x0 + k * 5, y, hot ? "[" + ch + "]" : " " + ch + " ", hot ? rgb(20, 20, 24) : rgb(230, 230, 240), hot ? rgb(255, 230, 150) : rgb(70, 72, 84));
+          }
+        }
+        s.text(14, 22, "                SPACE                ", rgb(230, 230, 240), rgb(70, 72, 84));
+        s.text(60, 19, "ENTER", rgb(230, 230, 240), rgb(70, 72, 84));
+        void SHADE_M;
+        void mix;
+      };
+      return NewsroomView2;
+    })(ComposedView)
+  );
+
   // build/views/all.js
   function createViews() {
     return [
@@ -5837,7 +7404,15 @@
       new StackView(),
       new OrbitView(),
       new PondView(),
-      new NeonView()
+      new NeonView(),
+      new LighthouseView(),
+      new SwitchboardView(),
+      new MarqueeView(),
+      new PlatformView(),
+      new DarkroomView(),
+      new CampfireView(),
+      new StormView(),
+      new NewsroomView()
     ];
   }
   var VIEWS = createViews();

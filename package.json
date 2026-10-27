@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
+    "tunes": "node scripts/render-tunes.mjs",
     "build": "tsc -p tsconfig.build.json && node scripts/bundle.mjs",
     "test": "vitest run",
     "smoke": "npm run build && /sbbs/exec/jsexec -n dist/smoke.js",

@@ -20,10 +20,18 @@ export type AmbientKind =
   | 'space'    // Orbit: beating sines and telemetry pings
   | 'water'    // Pond: moving water, drips and crickets
   | 'rain'     // Neon Rain: rain, a neon buzz and distant thunder
+  | 'sea'      // Lighthouse: swells breaking, spray, a gull now and then
+  | 'office'   // Switchboard: an exchange floor, ventilation and far typing
+  | 'cinema'   // Marquee: crickets outside, the projector whirring within
+  | 'platform' // Platform: a tiled hall, a train rumbling somewhere, a PA tone
+  | 'darkroom' // Darkroom: a tap dripping into the sink, the extractor fan
+  | 'fire'     // Campfire: a low roar and random pops
+  | 'storm'    // Storm: wind over rain, thunder rolling far off
+  | 'newsroom' // Newsroom: a floor of teleprinters hammering
   | 'none';
 
 /** The kinds a view may ask for, in the order the views are listed. */
-export const AMBIENT_KINDS: AmbientKind[] = ['hum', 'fans', 'street', 'hall', 'vault', 'hiss', 'arcade', 'machine', 'space', 'water', 'rain'];
+export const AMBIENT_KINDS: AmbientKind[] = ['hum', 'fans', 'street', 'hall', 'vault', 'hiss', 'arcade', 'machine', 'space', 'water', 'rain', 'sea', 'office', 'cinema', 'platform', 'darkroom', 'fire', 'storm', 'newsroom'];
 
 export const TWO_PI = Math.PI * 2;
 
@@ -86,10 +94,17 @@ export function ambientWav(kind: AmbientKind, seconds: number, rng: () => number
   if (kind === 'space') { const ts = times(rng, seconds, Math.round(seconds * 0.75), 0.5); for (let k = 0; k < ts.length; k++) queue(ts[k] as number, rng() < 0.3 ? 2600 : 1800, 0.09, 0.22); }
   if (kind === 'water') { const ts = times(rng, seconds, Math.round(seconds * 0.9), 0.35); for (let k = 0; k < ts.length; k++) queue(ts[k] as number, 1400 + rng() * 1200, 0.06, 0.35); }
   if (kind === 'rain') { const ts = times(rng, seconds, 1, 1); for (let k = 0; k < ts.length; k++) queue(ts[k] as number, 55, 0.9, 0.001); }
+  if (kind === 'sea') { const ts = times(rng, seconds, 1, 1); for (let k = 0; k < ts.length; k++) { queue(ts[k] as number, 1500, 0.08, 0.1); queue((ts[k] as number) + 0.12, 1700, 0.1, 0.08); } }
+  if (kind === 'office') { const ts = times(rng, seconds, Math.round(seconds * 4), 0.08); for (let k = 0; k < ts.length; k++) queue(ts[k] as number, 1800 + rng() * 900, 0.003, 0.25); }
+  if (kind === 'platform') { const ts = times(rng, seconds, 1, 1); for (let k = 0; k < ts.length; k++) { queue(ts[k] as number, 880, 0.25, 0.06); queue((ts[k] as number) + 0.3, 660, 0.3, 0.06); } }
+  if (kind === 'darkroom') { let t = 0.2; while (t < seconds - 0.1) { queue(t, 1100 + rng() * 800, 0.05, 0.35); queue(t + 0.03, 2400, 0.02, 0.15); t += 0.7 + rng() * 0.6; } }
+  if (kind === 'fire') { const ts = times(rng, seconds, Math.round(seconds * 7), 0.04); for (let k = 0; k < ts.length; k++) queue(ts[k] as number, 2500 + rng() * 2500, 0.002 + rng() * 0.004, 0.3 + rng() * 0.5, 'sq'); }
+  if (kind === 'storm') { const ts = times(rng, seconds, 1, 1); for (let k = 0; k < ts.length; k++) queue(ts[k] as number, 50, 0.9, 0.001); }
+  if (kind === 'newsroom') { const ts = times(rng, seconds, Math.round(seconds * 24), 0.02); for (let k = 0; k < ts.length; k++) queue(ts[k] as number, 1500 + rng() * 1800, 0.002, 0.25 + rng() * 0.2); }
   queued.sort(function (a, b) { return a.at - b.at; });
   let nextQueued = 0;
   // thunder, crickets and station bleed are gated by slow envelopes
-  const thunderAt = kind === 'rain' && queued.length ? (queued[0] as Ping).at : -1;
+  const thunderAt = (kind === 'rain' || kind === 'storm') && queued.length ? (queued[0] as Ping).at : -1;
   const cricketAt = kind === 'water' ? Math.floor(rng() * n * 0.5) : -1;
 
   for (let i = 0; i < n; i++) {
@@ -155,6 +170,52 @@ export function ambientWav(kind: AmbientKind, seconds: number, rng: () => number
         v += sine(120, i) * 0.05 * flicker;
         break;
       }
+      case 'sea': {
+        brown += (white - brown) * 0.03;
+        lp += (white - lp) * 0.3;
+        const swell = 0.35 + 0.65 * Math.max(0, sine(0.25, i));
+        v = brown * 6 * swell + lp * 0.12 * swell + pings(live, i);
+        break;
+      }
+      case 'office':
+        lp += (white - lp) * 0.06;
+        v = lp * 0.35 + sine(60, i) * 0.04 + pings(live, i);
+        break;
+      case 'cinema': {
+        lp += (white - lp) * 0.5;
+        const sprocket = sine(24, i) > 0.6 ? 1 : 0.25;
+        const cricket = sine(4200, i) * Math.max(0, sine(28, i)) * (0.5 + 0.5 * sine(0.4, i)) * 0.07;
+        v = lp * 0.08 * sprocket + sine(48, i) * 0.05 + cricket;
+        break;
+      }
+      case 'platform': {
+        lp += (white - lp) * 0.07; lp2 += (white - lp2) * 0.003;
+        brown += (white - brown) * 0.02;
+        const far = Math.max(0, sine(0.12, i));
+        v = lp * (0.25 + lp2 * 4) * 0.5 + brown * 5 * far * 0.6 + pings(live, i);
+        break;
+      }
+      case 'darkroom':
+        lp += (white - lp) * 0.1;
+        v = lp * 0.18 + sine(50, i) * 0.07 + sine(100, i) * 0.03 + pings(live, i);
+        break;
+      case 'fire':
+        brown += (white - brown) * 0.04;
+        lp += (white - lp) * 0.25;
+        v = brown * 5 * (0.7 + 0.3 * sine(0.5, i)) + lp * 0.1 + pings(live, i);
+        break;
+      case 'storm': {
+        lp += (white - lp) * 0.3;
+        brown += (white - brown) * 0.012;
+        const gust = 0.5 + 0.5 * sine(0.2, i) * sine(0.33, i);
+        v = lp * 0.35 + brown * 12 * gust;
+        if (thunderAt >= 0 && i >= thunderAt) { const dt = (i - thunderAt) / R; if (dt < 1.6) v += brown * 10 * Math.sin(Math.PI * dt / 1.6); }
+        break;
+      }
+      case 'newsroom':
+        lp += (white - lp) * 0.15;
+        v = lp * 0.12 + sine(100, i) * 0.06 + pings(live, i);
+        break;
       default:
         break;
     }

@@ -5,10 +5,8 @@ All Creative Commons 0 (public domain dedication) from freesound.org, trimmed an
 | file | sound | by | source |
 |---|---|---|---|
 | classic/intro.wav | modem_dial.wav (19s) | 0ktober | https://freesound.org/people/0ktober/sounds/188828/ |
-| classic/loop.wav | electrical_hum_01.wav (120s) | joedeshon | https://freesound.org/people/joedeshon/sounds/320871/ |
 | coldstart/intro.wav | computerstartup.wav (20s) | guitarguy1985 | https://freesound.org/people/guitarguy1985/sounds/52050/ |
 | coldstart/loop.wav | Computer_Tower_Fan_Front.wav (19s) | ivolipa | https://freesound.org/people/ivolipa/sounds/329546/ |
-| doorman/intro.wav | Opening a creaking door (4s) | Ryding | https://freesound.org/people/Ryding/sounds/125957/ |
 | doorman/loop.wav | city ambience, pedestrian subway, outside, night, distant traffic, trains and railway station announcements - Stereo preview.wav (271s) | be_a_hero_not_a_patriot | https://freesound.org/people/be_a_hero_not_a_patriot/sounds/332783/ |
 | departures/intro.wav | A320 tritone chime.wav (3s) | nachosose | https://freesound.org/people/nachosose/sounds/244583/ |
 | departures/loop.wav | Airport check in.wav (59s) | soundmary | https://freesound.org/people/soundmary/sounds/117590/ |
@@ -26,3 +24,11 @@ All Creative Commons 0 (public domain dedication) from freesound.org, trimmed an
 | pond/loop.wav | Pond Fountain loud (61s) | paul.hayes | https://freesound.org/people/paul.hayes/sounds/147809/ |
 | neon/intro.wav | Neonlight_highpitch.aif (9s) | kbnevel | https://freesound.org/people/kbnevel/sounds/119845/ |
 | neon/loop.wav | Slowly Raining Loop (73s) | unfa | https://freesound.org/people/unfa/sounds/177479/ |
+| doorman/intro.wav | Doorbell ringing - Close [d15].wav (11s) | v23 | https://freesound.org/people/v23/sounds/440870/ |
+| darkroom/intro.wav | Contarex camera shutter.wav (2s) | Tonik1105 | https://freesound.org/people/Tonik1105/sounds/520684/ |
+| campfire/intro.wav | Match strike 03 (1s) | scalywhale | https://freesound.org/people/scalywhale/sounds/423811/ |
+| campfire/loop.wav | 1103campfire1.wav (82s) | moxobna | https://freesound.org/people/moxobna/sounds/62487/ |
+| storm/intro.wav | Thunder.wav (25s) | DiArchangeli | https://freesound.org/people/DiArchangeli/sounds/128307/ |
+| storm/loop.wav | RAIN Rain and wind underneath boats with plastic covers, Karlskrona, Sweden (318s) | vhio | https://freesound.org/people/vhio/sounds/772672/ |
+| newsroom/intro.wav | Typewriter Bell.wav (1s) | ramsamba | https://freesound.org/people/ramsamba/sounds/318687/ |
+| classic/loop.wav | CRT monitor on move off_pickup coil (19s) | kb7clx | https://freesound.org/people/kb7clx/sounds/843767/ |

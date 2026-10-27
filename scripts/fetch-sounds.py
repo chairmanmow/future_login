@@ -4,8 +4,10 @@ sounds/<view>/intro.wav and loop.wav. Only sounds published under Creative
 Commons 0 are considered (the search is filtered on the license), so nothing
 here needs attribution; sounds/SOURCES.md records where each one came from.
 
-Usage: python3 -I scripts/fetch-sounds.py [view ...]
-Needs: ffmpeg on PATH, internet. Re-running replaces the files.
+Usage: python3 -I scripts/fetch-sounds.py [-f] [view ...]
+Needs: ffmpeg on PATH, internet. A file that already exists is kept unless -f.
+Only the views whose bed is a recording have a 'loop' entry; the others loop a
+tune rendered by scripts/render-tunes.mjs.
 """
 import html
 import json
@@ -25,27 +27,30 @@ UA = 'Mozilla/5.0 (X11; Linux x86_64) future-login sound fetch (sysop tool)'
 # role: (queries tried in order, min seconds, max seconds, output seconds, sample rate, title words to avoid)
 WANT = {
     'classic':    {'intro': (('modem handshake', 'modem', 'dial up'), 4, 60, 6.0, 16000, ('generative', 'synth', 'loop', 'music')),
-                   'loop':  (('electric hum', 'hum', 'fluorescent'), 3, 120, 10.0, 11025, ('music', 'song', 'vocal'))},
-    'coldstart':  {'intro': (('computer boot', 'pc startup', 'power on computer'), 1.5, 30, 5.0, 16000, ('music', 'song', 'windows', 'mac', 'voice')),
-                   'loop':  (('computer fan', 'fan noise', 'pc fan'), 4, 300, 10.0, 11025, ('music',))},
-    'doorman':    {'intro': (('door creak', 'heavy door', 'wooden door open'), 1, 12, 4.0, 16000, ('music',)),
-                   'loop':  (('city night', 'city ambience', 'street ambience'), 8, 600, 12.0, 11025, ('music', 'song'))},
+                   'loop':  (('crt monitor hum', 'crt hum', 'monitor whine'), 3, 120, 10.0, 11025, ('music', 'song', 'vocal'))},
+    'coldstart':  {'intro': (('computer boot', 'pc startup', 'power on computer'), 1.5, 30, 5.0, 16000, ('music', 'song', 'windows', 'mac', 'voice'))},
+    'doorman':    {'intro': (('doorbell', 'door bell ding dong', 'doorbell ring'), 0.5, 12, 4.0, 16000, ('music', 'song'))},
     'departures': {'intro': (('split flap', 'flip board', 'solari'), 1, 30, 4.0, 16000, ('music',)),
                    'loop':  (('airport', 'train station ambience', 'terminal ambience'), 8, 600, 12.0, 11025, ('music', 'song', 'announcement'))},
-    'vault':      {'intro': (('vault', 'safe door', 'metal door heavy'), 1, 20, 5.0, 16000, ('music',)),
-                   'loop':  (('dark drone', 'drone ambient', 'low drone'), 5, 300, 10.0, 11025, ('music', 'song', 'melody'))},
-    'tuner':      {'intro': (('radio tuning', 'tuning dial', 'radio scan'), 1, 30, 4.0, 16000, ('music',)),
-                   'loop':  (('radio static', 'static noise', 'white noise radio'), 3, 120, 8.0, 11025, ('music',))},
-    'arcade':     {'intro': (('coin insert', 'arcade coin', 'coin drop'), 0.4, 8, 2.5, 16000, ('music',)),
-                   'loop':  (('arcade', 'arcade ambience', 'game room'), 8, 600, 12.0, 11025, ('music', 'song'))},
-    'stack':      {'intro': (('power on', 'relay click', 'switch on hum'), 0.8, 15, 4.0, 16000, ('music', 'windows', 'mac', 'voice')),
-                   'loop':  (('server room', 'data center', 'computer room'), 5, 600, 10.0, 11025, ('music',))},
-    'orbit':      {'intro': (('rocket launch', 'rocket', 'launch rumble'), 2, 90, 6.0, 16000, ('music', 'song')),
-                   'loop':  (('space ambience', 'spaceship ambience', 'space drone'), 5, 600, 12.0, 11025, ('music', 'song', 'melody'))},
+    'vault':      {'intro': (('vault', 'safe door', 'metal door heavy'), 1, 20, 5.0, 16000, ('music',))},
+    'tuner':      {'intro': (('radio tuning', 'tuning dial', 'radio scan'), 1, 30, 4.0, 16000, ('music',))},
+    'arcade':     {'intro': (('coin insert', 'arcade coin', 'coin drop'), 0.4, 8, 2.5, 16000, ('music',))},
+    'stack':      {'intro': (('power on', 'relay click', 'switch on hum'), 0.8, 15, 4.0, 16000, ('music', 'windows', 'mac', 'voice'))},
+    'orbit':      {'intro': (('rocket launch', 'rocket', 'launch rumble'), 2, 90, 6.0, 16000, ('music', 'song'))},
     'pond':       {'intro': (('splash', 'water splash', 'plop'), 0.4, 8, 2.5, 16000, ('music',)),
                    'loop':  (('pond', 'frogs crickets', 'night pond'), 8, 600, 12.0, 11025, ('music',))},
     'neon':       {'intro': (('neon', 'neon buzz', 'fluorescent flicker'), 1, 20, 4.0, 16000, ('music',)),
                    'loop':  (('rain loop', 'rain', 'rain on roof'), 8, 600, 12.0, 11025, ('music', 'song', 'thunder'))},
+    'lighthouse': {'intro': (('foghorn', 'fog horn', 'ship horn'), 1, 15, 5.0, 16000, ('music', 'synth'))},
+    'switchboard': {'intro': (('rotary dial', 'rotary phone dial', 'telephone dial'), 1, 20, 5.0, 16000, ('music',))},
+    'marquee':    {'intro': (('film projector start', 'film projector', 'projector'), 1, 30, 5.0, 16000, ('music', 'song'))},
+    'platform':   {'intro': (('subway chime', 'train door chime', 'metro chime'), 0.5, 15, 4.0, 16000, ('music',))},
+    'darkroom':   {'intro': (('camera shutter', 'shutter click', 'slr shutter'), 0.2, 6, 2.0, 16000, ('music',))},
+    'campfire':   {'intro': (('match strike', 'match light', 'striking match'), 0.3, 8, 3.0, 16000, ('music',)),
+                   'loop':  (('campfire', 'fire crackling', 'crackling fire'), 8, 600, 12.0, 11025, ('music', 'song'))},
+    'storm':      {'intro': (('thunder clap', 'thunder', 'thunder crack'), 1, 30, 6.0, 16000, ('music', 'song', 'synth')),
+                   'loop':  (('rain wind', 'storm wind rain', 'heavy rain'), 8, 600, 12.0, 11025, ('music', 'song'))},
+    'newsroom':   {'intro': (('typewriter bell', 'typewriter carriage return', 'typewriter ding'), 0.3, 10, 3.0, 16000, ('music',))},
 }
 
 # hand-picked sound ids where the search's top result was off the mark
@@ -141,42 +146,51 @@ def convert(src, dst, seconds, rate, loop):
     subprocess.run(cmd, check=True)
 
 
-def main(views):
+def main(views, force=False):
     sources = []
     for view in views:
         for role, (queries, lo, hi, seconds, rate, avoid) in WANT[view].items():
+            dst = os.path.join(OUT, view, role + '.wav')
+            if os.path.exists(dst) and not force:
+                print('%s/%s: kept' % (view, role)); continue
             c = None
             if (view, role) in PICK:
                 try:
                     c = sound(PICK[(view, role)])
                 except Exception as e:
                     print('%s/%s: picked sound %d failed: %s' % (view, role, PICK[(view, role)], e))
+            cands = [c] if c else []
             for query in ([] if c else queries):
                 try:
-                    cands = search(query)
+                    found = search(query)
                 except Exception as e:
                     print('%s/%s: search "%s" failed: %s' % (view, role, query, e)); continue
-                c = pick(cands, lo, hi, avoid)
-                if c:
-                    break
-                print('%s/%s: nothing suitable for "%s" (%d results)' % (view, role, query, len(cands)))
+                ok = [x for x in found if lo <= x['dur'] <= hi and not any(w in x['title'].lower() for w in avoid)]
+                ok.sort(key=lambda x: -x['downloads'])
+                if ok:
+                    cands = ok[:3]; break
+                print('%s/%s: nothing suitable for "%s" (%d results)' % (view, role, query, len(found)))
+            c = None
+            for cand in cands:
+                # a preview that ffmpeg cannot read (truncated, odd codec) falls through to the next pick
+                ext = cand['preview'][cand['preview'].rfind('.'):]
+                hq = cand['preview'].replace('-lq' + ext, '-hq' + ext)
+                tmp = '/tmp/fl-sound-%d%s' % (cand['id'], ext)
+                try:
+                    try:
+                        open(tmp, 'wb').write(fetch(hq, binary=True))
+                    except Exception:
+                        open(tmp, 'wb').write(fetch(cand['preview'], binary=True))
+                    os.makedirs(os.path.join(OUT, view), exist_ok=True)
+                    want = min(seconds, max(2.0, cand['dur'] - LOOP_X - 0.1)) if role == 'loop' else min(seconds, cand['dur'])
+                    convert(tmp, dst, want, rate, role == 'loop')
+                except Exception as e:
+                    print('%s/%s: "%s" unusable: %s' % (view, role, cand['title'], e)); continue
+                finally:
+                    if os.path.exists(tmp): os.unlink(tmp)
+                c = cand; break
             if not c:
                 continue
-            ext = c['preview'][c['preview'].rfind('.'):]
-            hq = c['preview'].replace('-lq' + ext, '-hq' + ext)
-            tmp = '/tmp/fl-sound-%d%s' % (c['id'], ext)
-            try:
-                open(tmp, 'wb').write(fetch(hq, binary=True))
-            except Exception:
-                open(tmp, 'wb').write(fetch(c['preview'], binary=True))
-            os.makedirs(os.path.join(OUT, view), exist_ok=True)
-            dst = os.path.join(OUT, view, role + '.wav')
-            if role == 'loop':
-                seconds = min(seconds, max(2.0, c['dur'] - LOOP_X - 0.1))
-            else:
-                seconds = min(seconds, c['dur'])
-            convert(tmp, dst, seconds, rate, role == 'loop')
-            os.unlink(tmp)
             url = 'https://freesound.org/people/%s/sounds/%d/' % (c['user'], c['id'])
             sources.append((view, role, c['title'], c['user'], url, c['dur']))
             print('%s/%s: "%s" by %s (%.1fs, %d downloads) -> %s (%d bytes)' % (view, role, c['title'], c['user'], c['dur'], c['downloads'], dst, os.path.getsize(dst)))
@@ -191,5 +205,5 @@ def main(views):
 
 
 if __name__ == '__main__':
-    views = sys.argv[1:] or list(WANT.keys())
-    main(views)
+    args = [a for a in sys.argv[1:] if a != '-f']
+    main(args or list(WANT.keys()), force='-f' in sys.argv)
