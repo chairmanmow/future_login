@@ -31,8 +31,8 @@ All Creative Commons 0 (public domain dedication) from freesound.org, trimmed an
 | storm/intro.wav | Thunder.wav (25s) | DiArchangeli | https://freesound.org/people/DiArchangeli/sounds/128307/ |
 | storm/loop.wav | RAIN Rain and wind underneath boats with plastic covers, Karlskrona, Sweden (318s) | vhio | https://freesound.org/people/vhio/sounds/772672/ |
 | newsroom/intro.wav | Typewriter Bell.wav (1s) | ramsamba | https://freesound.org/people/ramsamba/sounds/318687/ |
-| classic/loop.wav | CRT monitor on move off_pickup coil (19s) | kb7clx | https://freesound.org/people/kb7clx/sounds/843767/ |
 | lighthouse/intro.wav | Great echoing foghorn.aiff (6s) | Danjocross | https://freesound.org/people/Danjocross/sounds/507472/ |
-| switchboard/intro.wav | Call Can Not Be Completed As Dialed (12s) | Beetlemuse | https://freesound.org/people/Beetlemuse/sounds/620219/ |
 | marquee/intro.wav | Cinema-Projector.wav (25s) | Dr. Macak | https://freesound.org/people/Dr. Macak/sounds/253758/ |
 | platform/intro.wav | Subway MTA Door Close Chime (3s) | cbrews | https://freesound.org/people/cbrews/sounds/434085/ |
+| classic/loop.wav | CRT TV Whine (17s) | Fission9 | https://freesound.org/people/Fission9/sounds/693863/ |
+| switchboard/intro.wav | Phone: Rotary Dial (13s) | BennettFilmTeacher | https://freesound.org/people/BennettFilmTeacher/sounds/610190/ |
