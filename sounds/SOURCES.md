@@ -4,7 +4,6 @@ All Creative Commons 0 (public domain dedication) from freesound.org, trimmed an
 
 | file | sound | by | source |
 |---|---|---|---|
-| classic/intro.wav | modem_dial.wav (19s) | 0ktober | https://freesound.org/people/0ktober/sounds/188828/ |
 | coldstart/intro.wav | computerstartup.wav (20s) | guitarguy1985 | https://freesound.org/people/guitarguy1985/sounds/52050/ |
 | coldstart/loop.wav | Computer_Tower_Fan_Front.wav (19s) | ivolipa | https://freesound.org/people/ivolipa/sounds/329546/ |
 | doorman/loop.wav | city ambience, pedestrian subway, outside, night, distant traffic, trains and railway station announcements - Stereo preview.wav (271s) | be_a_hero_not_a_patriot | https://freesound.org/people/be_a_hero_not_a_patriot/sounds/332783/ |
@@ -34,5 +33,4 @@ All Creative Commons 0 (public domain dedication) from freesound.org, trimmed an
 | lighthouse/intro.wav | Great echoing foghorn.aiff (6s) | Danjocross | https://freesound.org/people/Danjocross/sounds/507472/ |
 | marquee/intro.wav | Cinema-Projector.wav (25s) | Dr. Macak | https://freesound.org/people/Dr. Macak/sounds/253758/ |
 | platform/intro.wav | Subway MTA Door Close Chime (3s) | cbrews | https://freesound.org/people/cbrews/sounds/434085/ |
-| classic/loop.wav | CRT TV Whine (17s) | Fission9 | https://freesound.org/people/Fission9/sounds/693863/ |
 | switchboard/intro.wav | Phone: Rotary Dial (13s) | BennettFilmTeacher | https://freesound.org/people/BennettFilmTeacher/sounds/610190/ |

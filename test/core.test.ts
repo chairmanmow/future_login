@@ -127,8 +127,8 @@ describe('core', () => {
 describe('selector', () => {
   it('skips the last view and honors a forced one', () => {
     const views = createViews();
-    const v = selectView({ views, tier: 'full', size: { cols: 80, rows: 24 }, lastView: null, forced: 'classic', weights: {}, rng: { next: () => 0.5 } });
-    expect(v.id).toBe('classic');
+    const v = selectView({ views, tier: 'full', size: { cols: 80, rows: 24 }, lastView: null, forced: 'coldstart', weights: {}, rng: { next: () => 0.5 } });
+    expect(v.id).toBe('coldstart');
   });
   it('skips the views already seen this call until every one has had a turn', () => {
     const views = createViews();
@@ -141,9 +141,9 @@ describe('selector', () => {
 
 describe('config', () => {
   it('reads the ini keys with defaults', () => {
-    const cfg = configFromIni('[future_login]\nallow_guest = true\nview = classic\nweight.vault = 3\ncolor = 256\nsysop_handle = zz\n');
+    const cfg = configFromIni('[future_login]\nallow_guest = true\nview = coldstart\nweight.vault = 3\ncolor = 256\nsysop_handle = zz\n');
     expect(cfg.core.allowGuest).toBe(true);
-    expect(cfg.view).toBe('classic');
+    expect(cfg.view).toBe('coldstart');
     expect(cfg.weights['vault']).toBe(3);
     expect(cfg.color).toBe('256');
     expect(cfg.core.sysopHandle).toBe('zz');

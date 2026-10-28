@@ -1427,11 +1427,6 @@
       queued.push({ at: Math.floor(t2 * R3), f: f2, tau: tau, amp: amp, w: w });
     };
     var PENT = [523, 587, 659, 784, 880, 1046, 1174];
-    if (kind === "hum") {
-      var ts = times(rng, seconds, 3, 0.3);
-      for (var k = 0; k < ts.length; k++)
-        queue(ts[k], 3e3 + rng() * 2e3, 4e-3, 0.5);
-    }
     if (kind === "fans") {
       var ts = times(rng, seconds, 2, 0.6);
       for (var k = 0; k < ts.length; k++)
@@ -1545,10 +1540,6 @@
       var t = i / R3;
       var v = 0;
       switch (kind) {
-        case "hum":
-          lp += (white - lp) * 0.05;
-          v = sine(60, i) * 0.22 + sine(120, i) * 0.07 + lp * 0.12 + pings(live, i);
-          break;
         case "fans":
           lp += (white - lp) * 0.12;
           v = lp * (0.62 + 0.18 * sine(0.7, i)) * 0.9 + pings(live, i);
@@ -1784,7 +1775,6 @@
 
   // build/audio/fx.js
   var R = AMBIENT_RATE;
-  var DTMF = [[941, 1336], [697, 1209], [697, 1336], [697, 1477], [770, 1209], [770, 1336], [770, 1477], [852, 1209], [852, 1336], [852, 1477]];
   function between(t, a, b) {
     return t >= a && t < b;
   }
@@ -1800,11 +1790,6 @@
     var seconds = 2;
     var digits = [];
     switch (kind) {
-      case "modem":
-        seconds = 3.3;
-        for (var d = 0; d < 7; d++)
-          digits.push(Math.floor(rng() * 10));
-        break;
       case "post":
         seconds = 2.1;
         ping(0.3, 2400, 3e-3, 0.4);
@@ -1943,27 +1928,6 @@
       var t = i / R, white = rng() * 2 - 1;
       var v = 0;
       switch (kind) {
-        case "modem": {
-          if (between(t, 0, 0.35))
-            v = (sine(350, i) + sine(440, i)) * 0.18;
-          else if (between(t, 0.45, 1.5)) {
-            var k = Math.floor((t - 0.45) / 0.15), ph = (t - 0.45) % 0.15;
-            if (k < digits.length && ph < 0.09) {
-              var d = DTMF[digits[k]];
-              v = (sine(d[0], i) + sine(d[1], i)) * 0.2;
-            }
-          } else if (between(t, 1.6, 2.1))
-            v = sine(2100, i) * 0.28 * (Math.floor(t * 2.2) % 2 === 0 ? 1 : -1);
-          else if (between(t, 2.1, 2.8)) {
-            var step = Math.floor((t - 2.1) / 0.035) % 2;
-            lp += (white - lp) * 0.5;
-            v = (step ? sine(1200, i) : sine(2250, i)) * 0.22 + lp * 0.12 + sine(600, i) * 0.06;
-          } else if (between(t, 2.8, 3.3)) {
-            lp += (white - lp) * 0.35;
-            v = lp * 0.4 * (1 - ramp(t, 3, 3.3));
-          }
-          break;
-        }
         case "post":
           lp += (white - lp) * 0.12;
           v = lp * 0.5 * ramp(t, 0, 1.2) * (0.8 + 0.2 * sine(5 * ramp(t, 0, 1.2), i));
@@ -4493,114 +4457,6 @@
       }
     return { rt: rt, res: res, ok: !problems.length, problems: problems };
   }
-
-  // build/views/classic.js
-  var HEADER_GRADIENT = [13, 12, 14, 10, 11, 9, 11, 10, 14, 12];
-  var ClassicView = (
-    /** @class */
-    (function() {
-      function ClassicView2() {
-        this.id = "classic";
-        this.name = "Classic";
-        this.intro = "modem";
-        this.ambient = "hum";
-        this.weight = 1;
-        this.tiers = ["full", "lite", "static"];
-        this.minSize = { cols: 80, rows: 24 };
-        this.skin = { fg: 12, bg: 0, title: 14, hiFg: 15, hiBg: 5, barFg: 7, dbl: true };
-        this.depth = { bands: ["content", "card", "canvas", "backdrop"], depths: { content: 0.08, card: 0.22, canvas: 0.85, backdrop: 1 } };
-        this.stars = [];
-        this.flies = [];
-        this.gradOffset = 0;
-        this.lastTick = 0;
-      }
-      ClassicView2.prototype.reset = function(ctx) {
-        this.stars = [];
-        this.flies = [];
-        var rnd = ctx.rt.rng;
-        var n = Math.floor(ctx.size.cols * ctx.size.rows / 28);
-        for (var i = 0; i < n; i++)
-          this.stars.push({ x: Math.floor(rnd.next() * ctx.size.cols), y: Math.floor(rnd.next() * (ctx.size.rows - 2)), k: rnd.next() });
-        for (var i = 0; i < 6; i++)
-          this.flies.push({ x: rnd.next() * ctx.size.cols, y: rnd.next() * (ctx.size.rows - 2), vx: (rnd.next() - 0.5) * 6, vy: (rnd.next() - 0.5) * 2, ph: rnd.next() * 6 });
-      };
-      ClassicView2.prototype.onEvent = function(e, ctx) {
-        if (e === "success")
-          for (var i = 0; i < this.flies.length; i++)
-            this.flies[i].ph = i;
-        void ctx;
-      };
-      ClassicView2.prototype.draw = function(g, t, ctx) {
-        var core = ctx.core, size = ctx.size, animate = ctx.tier === "full";
-        var left = compositionLeft(size);
-        g.curLayer = ctx.layerOf("backdrop");
-        g.curAmbient = false;
-        g.clear(0);
-        g.curLayer = ctx.layerOf("canvas");
-        g.curAmbient = true;
-        for (var i = 0; i < this.stars.length; i++) {
-          var s = this.stars[i];
-          var tw = animate ? Math.sin(t * 1.5 + s.k * 20) > 0.7 : s.k > 0.6;
-          g.put(s.x, s.y, s.k > 0.8 ? "*" : ".", tw ? 15 : 8);
-        }
-        if (ctx.tier !== "static") {
-          var dt = this.lastTick ? Math.min(0.25, t - this.lastTick) : 0;
-          this.lastTick = t;
-          for (var i = 0; i < this.flies.length; i++) {
-            var f = this.flies[i];
-            if (animate) {
-              f.x += f.vx * dt;
-              f.y += f.vy * dt;
-              if (f.x < 0 || f.x >= size.cols)
-                f.vx = -f.vx;
-              if (f.y < 0 || f.y >= size.rows - 2)
-                f.vy = -f.vy;
-            }
-            var on = Math.sin(t * 2 + f.ph) > 0.2;
-            g.put(f.x, f.y, on ? "\xF9" : "\xFA", on ? 14 : 6);
-          }
-        }
-        var cardW = 70, cardH = 8;
-        var cx = left + Math.floor((Math.min(80, size.cols) - cardW) / 2), cy = Math.max(1, Math.floor((size.rows - 2 - cardH) / 2) - 1);
-        g.curLayer = ctx.layerOf("card");
-        g.curAmbient = false;
-        g.fill(cx, cy, cardW, cardH, " ", 7, 0);
-        g.box(cx, cy, cardW, cardH, 12, 0, true);
-        g.curLayer = ctx.layerOf("content");
-        var title = ctx.rt.board.name;
-        if (animate)
-          this.gradOffset = Math.floor(t * 8);
-        var shine = ctx.tier === "lite" ? Math.floor(t * 4) % (title.length * 2) : -1;
-        for (var i = 0; i < title.length; i++) {
-          var col = HEADER_GRADIENT[(this.gradOffset + i) % HEADER_GRADIENT.length];
-          if (i === shine)
-            col = 15;
-          g.put(cx + 3 + i, cy + 1, title.charAt(i), col);
-        }
-        g.text(cx + cardW - 3 - 11, cy + 1, "node " + ctx.rt.board.nodeNum + " of " + ctx.rt.board.nodeCount, 8);
-        var pass = core.mode === "password", done = core.mode === "success";
-        var label = pass ? "Password" : "Name or email";
-        g.text(cx + 3, cy + 3, label, 11);
-        g.text(cx + 3 + label.length, cy + 3, " : ", 14);
-        var fx = cx + 3 + label.length + 3;
-        var shown = done ? core.userName() : core.fieldText();
-        g.text(fx, cy + 3, shown, 13);
-        if (!done && !core.panel)
-          ctx.cursor = { x: fx + shown.length, y: cy + 3 };
-        if (core.acct && !done)
-          g.text(cx + 3, cy + 4, "signing in as " + core.acct.alias, 8);
-        if (core.msg)
-          g.text(cx + 3, cy + 5, core.msg.substr(0, cardW - 6), core.msgKind === "ok" ? 10 : core.msgKind === "bad" ? 12 : 11);
-        g.text(cx + 3, cy + 6, "type NEW to join", 8);
-        if (done) {
-          var age = core.modeAge();
-          var w = Math.min(cardW - 2, Math.floor(age * 60));
-          g.fill(cx + 1, cy + cardH - 1, w, 1, "\xDF", 10);
-        }
-      };
-      return ClassicView2;
-    })()
-  );
 
   // build/views/base.js
   var SCENE_W = 80;
@@ -7318,7 +7174,6 @@
   // build/views/all.js
   function createViews() {
     return [
-      new ClassicView(),
       new ColdStartView(),
       new DoormanView(),
       new DeparturesView(),

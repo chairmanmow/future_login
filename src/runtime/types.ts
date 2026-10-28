@@ -143,7 +143,7 @@ export interface ArtSource {
   read(path: string): string | null;
 }
 
-/** Sound files under sounds/: paths relative to it, like 'classic/intro.wav'. */
+/** Sound files under sounds/: paths relative to it, like 'vault/intro.wav'. */
 export interface SoundSource {
   list(): string[];
   /** Raw bytes of one file, or null. */

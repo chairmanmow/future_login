@@ -9,7 +9,6 @@ import { wavHeader } from './apc';
 export const AMBIENT_RATE = 11025;
 
 export type AmbientKind =
-  | 'hum'      // Classic: a warm line hum with the odd crackle
   | 'fans'     // Cold Start: case fans with a slow wobble and disk seeks
   | 'street'   // Doorman: a city at night, traffic swells, a far horn
   | 'hall'     // Departures: a murmuring concourse and split-flap clatter
@@ -31,7 +30,7 @@ export type AmbientKind =
   | 'none';
 
 /** The kinds a view may ask for, in the order the views are listed. */
-export const AMBIENT_KINDS: AmbientKind[] = ['hum', 'fans', 'street', 'hall', 'vault', 'hiss', 'arcade', 'machine', 'space', 'water', 'rain', 'sea', 'office', 'cinema', 'platform', 'darkroom', 'fire', 'storm', 'newsroom'];
+export const AMBIENT_KINDS: AmbientKind[] = ['fans', 'street', 'hall', 'vault', 'hiss', 'arcade', 'machine', 'space', 'water', 'rain', 'sea', 'office', 'cinema', 'platform', 'darkroom', 'fire', 'storm', 'newsroom'];
 
 export const TWO_PI = Math.PI * 2;
 
@@ -84,7 +83,6 @@ export function ambientWav(kind: AmbientKind, seconds: number, rng: () => number
 
   // ---- per-kind one-off scheduling ----
   const PENT = [523, 587, 659, 784, 880, 1046, 1174];
-  if (kind === 'hum') { const ts = times(rng, seconds, 3, 0.3); for (let k = 0; k < ts.length; k++) queue(ts[k] as number, 3000 + rng() * 2000, 0.004, 0.5); }
   if (kind === 'fans') { const ts = times(rng, seconds, 2, 0.6); for (let k = 0; k < ts.length; k++) for (let j = 0; j < 4; j++) queue((ts[k] as number) + j * 0.03, 2400, 0.003, 0.35); }
   if (kind === 'street') { const ts = times(rng, seconds, 1, 1); for (let k = 0; k < ts.length; k++) { queue(ts[k] as number, 349, 0.25, 0.08); queue(ts[k] as number, 440, 0.25, 0.06); } }
   if (kind === 'hall') { const ts = times(rng, seconds, Math.max(1, Math.round(seconds / 1.4)), 0.9); for (let k = 0; k < ts.length; k++) { const c = 6 + Math.floor(rng() * 5); for (let j = 0; j < c; j++) queue((ts[k] as number) + j * 0.028, 1800 + rng() * 600, 0.004, 0.4); } }
@@ -113,10 +111,6 @@ export function ambientWav(kind: AmbientKind, seconds: number, rng: () => number
     const t = i / R;
     let v = 0;
     switch (kind) {
-      case 'hum':
-        lp += (white - lp) * 0.05;
-        v = sine(60, i) * 0.22 + sine(120, i) * 0.07 + lp * 0.12 + pings(live, i);
-        break;
       case 'fans':
         lp += (white - lp) * 0.12;
         v = lp * (0.62 + 0.18 * sine(0.7, i)) * 0.9 + pings(live, i);

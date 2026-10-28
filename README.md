@@ -8,7 +8,7 @@ calls look the same.
 
 - A logon ANSI, held until a key. A letter typed at the art carries into the
   name field.
-- One of nineteen views: Classic, Cold Start, Doorman, Departures, Vault,
+- One of eighteen views: Cold Start, Doorman, Departures, Vault,
   Tuner, High Score, Stack, Orbit, Pond, Neon Rain, Lighthouse, Switchboard,
   Marquee, Platform, Darkroom, Campfire, Storm, Newsroom. Picked at random by
   weight, filtered by the caller's link speed and screen size, never the one
@@ -37,10 +37,10 @@ calls look the same.
   re-probed, and views center themselves on bigger terminals; sound plays
   through the terminal's APC audio when it answers the probe; on the 3dBBS
   client the views separate into depth layers.
-- Sound per view: a startup effect once the art melts away (a modem
-  handshake for Classic, a doorbell for Doorman, thunder for Storm...) and
+- Sound per view: a startup effect once the art melts away (a POST beep
+  for Cold Start, a doorbell for Doorman, thunder for Storm...) and
   something that loops under the view: a chip tune for most (the Tetris
-  tune in the arcade, a waltz on the Classic terminal, elevator bossa for the
+  tune in the arcade, elevator bossa for the
   Doorman, Grieg in the Vault, the Blue Danube in Orbit), a recording where
   the place has its own sound (the departures hall, rain on the neon, the
   pond, the campfire, the storm). Files live in `sounds/<view>/` (see the

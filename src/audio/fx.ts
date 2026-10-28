@@ -8,7 +8,6 @@ import { wavHeader } from './apc';
 import { AMBIENT_RATE, TWO_PI, Ping, pings, sine, sample8 } from './ambient';
 
 export type FxKind =
-  | 'modem'      // Classic: dial tone, DTMF, answer tone, handshake, carrier
   | 'post'       // Cold Start: fans spin up, disk seeks, the POST beep
   | 'door'       // Doorman: a heavy door creaks open and thuds
   | 'flapboard'  // Departures: the split-flap board cascades, then the PA chime
@@ -28,7 +27,7 @@ export type FxKind =
   | 'thunder'    // Storm: a crack, then the roll
   | 'teletype';  // Newsroom: a burst of printing, the carriage returns, the bell
 
-export const FX_KINDS: FxKind[] = ['modem', 'post', 'door', 'flapboard', 'vaultdoor', 'tuning', 'coin', 'rackpower', 'launch', 'splash', 'neonflicker', 'foghorn', 'dialring', 'projector', 'arrival', 'shutter', 'match', 'thunder', 'teletype'];
+export const FX_KINDS: FxKind[] = ['post', 'door', 'flapboard', 'vaultdoor', 'tuning', 'coin', 'rackpower', 'launch', 'splash', 'neonflicker', 'foghorn', 'dialring', 'projector', 'arrival', 'shutter', 'match', 'thunder', 'teletype'];
 
 const R = AMBIENT_RATE;
 const DTMF: number[][] = [[941, 1336], [697, 1209], [697, 1336], [697, 1477], [770, 1209], [770, 1336], [770, 1477], [852, 1209], [852, 1336], [852, 1477]];
@@ -45,7 +44,6 @@ export function fxWav(kind: FxKind, rng: () => number): string {
   // ---- schedule the one-offs ----
   const digits: number[] = [];
   switch (kind) {
-    case 'modem': seconds = 3.3; for (let d = 0; d < 7; d++) digits.push(Math.floor(rng() * 10)); break;
     case 'post': seconds = 2.1; ping(0.3, 2400, 0.003, 0.4); ping(0.34, 2400, 0.003, 0.4); ping(0.37, 2200, 0.003, 0.3); ping(0.95, 2400, 0.003, 0.35); break;
     case 'door': seconds = 1.7; ping(1.35, 3000, 0.004, 0.5); break;
     case 'flapboard': {
@@ -104,19 +102,6 @@ export function fxWav(kind: FxKind, rng: () => number): string {
     const t = i / R, white = rng() * 2 - 1;
     let v = 0;
     switch (kind) {
-      case 'modem': {
-        if (between(t, 0, 0.35)) v = (sine(350, i) + sine(440, i)) * 0.18;
-        else if (between(t, 0.45, 1.5)) {
-          const k = Math.floor((t - 0.45) / 0.15), ph = (t - 0.45) % 0.15;
-          if (k < digits.length && ph < 0.09) { const d = DTMF[digits[k] as number] as number[]; v = (sine(d[0] as number, i) + sine(d[1] as number, i)) * 0.2; }
-        } else if (between(t, 1.6, 2.1)) v = sine(2100, i) * 0.28 * (Math.floor(t * 2.2) % 2 === 0 ? 1 : -1);
-        else if (between(t, 2.1, 2.8)) {
-          const step = Math.floor((t - 2.1) / 0.035) % 2;
-          lp += (white - lp) * 0.5;
-          v = (step ? sine(1200, i) : sine(2250, i)) * 0.22 + lp * 0.12 + sine(600, i) * 0.06;
-        } else if (between(t, 2.8, 3.3)) { lp += (white - lp) * 0.35; v = lp * 0.4 * (1 - ramp(t, 3.0, 3.3)); }
-        break;
-      }
       case 'post':
         lp += (white - lp) * 0.12;
         v = lp * 0.5 * ramp(t, 0, 1.2) * (0.8 + 0.2 * sine(5 * ramp(t, 0, 1.2), i));

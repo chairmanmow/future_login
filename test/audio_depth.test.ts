@@ -136,7 +136,7 @@ describe('synthesized fallbacks', () => {
 describe('sound files', () => {
   const WAV = wavHeader(10, 22050) + '\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80';
   it('parses the cache listing and asks the terminal for it', () => {
-    expect(parseCacheList('\nfl-classic-intro.wav\t0123456789abcdef0123456789ABCDEF\nfl-x.wav\tnope\n')).toEqual({ 'fl-classic-intro.wav': '0123456789abcdef0123456789abcdef' });
+    expect(parseCacheList('\nfl-vault-intro.wav\t0123456789abcdef0123456789ABCDEF\nfl-x.wav\tnope\n')).toEqual({ 'fl-vault-intro.wav': '0123456789abcdef0123456789abcdef' });
     const rt = createFakeRuntime();
     rt.term.replies.push({ query: 'C;L;fl-*', reply: '\x1b_SyncTERM:C;L\nfl-a.wav\t00000000000000000000000000000000\n\x1b\\' });
     expect(parseCacheList(readCacheList(rt.term, () => rt.clock.now()))).toEqual({ 'fl-a.wav': '00000000000000000000000000000000' });
@@ -145,10 +145,10 @@ describe('sound files', () => {
   });
   it('picks the view file over common, the first extension, and skips files over the cap', () => {
     const rt = createFakeRuntime();
-    rt.sounds.files = { 'classic/intro.wav': WAV, 'classic/key.ogg': WAV, 'classic/key.wav': WAV + 'x', 'common/key.wav': WAV, 'common/found.wav': WAV, 'common/intro.wav': WAV, 'classic/loop.wav': WAV + WAV + WAV };
-    const files = filesFor(rt.sounds, 'classic', (s) => rt.hasher.hash(s), 100);
+    rt.sounds.files = { 'stack/intro.wav': WAV, 'stack/key.ogg': WAV, 'stack/key.wav': WAV + 'x', 'common/key.wav': WAV, 'common/found.wav': WAV, 'common/intro.wav': WAV, 'stack/loop.wav': WAV + WAV + WAV };
+    const files = filesFor(rt.sounds, 'stack', (s) => rt.hasher.hash(s), 100);
     const roles = files.map((f) => f.role + ':' + f.name);
-    expect(roles).toEqual(['classic:fl-classic-intro.wav'.replace('classic:', 'intro:'), 'key:fl-classic-key.wav', 'found:fl-common-found.wav']);
+    expect(roles).toEqual(['stack:fl-stack-intro.wav'.replace('stack:', 'intro:'), 'key:fl-stack-key.wav', 'found:fl-common-found.wav']);
     expect(files[1]!.data).toBe(WAV + 'x');
     const vault = filesFor(rt.sounds, 'vault', (s) => rt.hasher.hash(s), 100);
     expect(vault.map((f) => f.role)).toEqual(['key', 'found']);   // no intro from common
@@ -162,8 +162,8 @@ describe('sound files', () => {
     p.prepare([mk('intro', 'fl-v-intro.wav'), mk('loop', 'fl-v-loop.wav'), mk('key', 'fl-v-key.wav')], 'full');
     expect(rt.term.text()).toContain('C;S;fl-v-intro.wav');
     expect(rt.term.text()).not.toContain('C;S;fl-v-loop.wav');
-    p.ambient('hum');                       // the loop file is on its way: no synthesized bed
-    expect(rt.term.text()).not.toContain(bedName('hum'));
+    p.ambient('fans');                       // the loop file is on its way: no synthesized bed
+    expect(rt.term.text()).not.toContain(bedName('fans'));
     p.pump(rt.clock.now()); p.pump(rt.clock.now());
     expect(rt.term.text()).toContain('C;S;fl-v-loop.wav');
     expect(rt.term.text()).toContain('A;Load;S=3;fl-v-loop.wav');   // the bed starts when its file lands
@@ -179,9 +179,9 @@ describe('sound files', () => {
     p.play('found', [{ w: 'SQ', f: 440, ms: 10 }]);
     expect(rt.term.text()).toContain('Synth');                      // no file for found: the tones
     rt.term.out.length = 0;
-    p.intro('modem');
+    p.intro('post');
     expect(rt.term.text()).toContain('A;Load;S=4;fl-v-intro.wav');
-    expect(rt.term.text()).not.toContain('fl-fx-modem');
+    expect(rt.term.text()).not.toContain('fl-fx-post');
   });
   it('keeps the bed going by queueing the next copy ahead of the end, on any sink', () => {
     const rt = createFakeRuntime();
@@ -189,7 +189,7 @@ describe('sound files', () => {
     const two = wavHeader(22050, 11025) + Array(22051).join('\x80');   // a 2 s clip
     expect(wavSeconds(two)).toBeCloseTo(2, 5);
     p.prepare([{ role: 'loop', name: 'fl-v-loop.wav', data: two, md5: '0123456789abcdef0123456789abcdef' }], 'full');
-    p.ambient('hum');
+    p.ambient('fans');
     expect(p.pump(rt.clock.now())).toBeGreaterThan(0);      // the loop file goes up and the bed starts
     const text = () => rt.term.text();
     expect(count(text(), QUEUE_BED)).toBe(2);               // one playing, one ahead
@@ -216,7 +216,7 @@ describe('sound files', () => {
     const two = wavHeader(22050, 11025) + Array(22051).join('\x80');
     const H = '0123456789abcdef0123456789abcdef';
     p.prepare([{ role: 'loop', name: 'fl-a-loop.wav', data: two, md5: H }], 'full');
-    p.ambient('hum'); p.pump(rt.clock.now());
+    p.ambient('fans'); p.pump(rt.clock.now());
     expect(rt.term.text()).toContain('A;Load;S=3;fl-a-loop.wav');
     rt.term.out.length = 0;
     p.prepare([{ role: 'intro', name: 'fl-b-intro.wav', data: two, md5: H }, { role: 'loop', name: 'fl-b-loop.wav', data: two, md5: H }], 'full');
@@ -246,11 +246,11 @@ describe('sound files', () => {
     const rt = createFakeRuntime();
     const p = new Player(rt.term, 'syncterm', false, () => 0.5);
     p.prepare([], 'lite');
-    p.intro('modem');
-    expect(rt.term.text()).toContain('C;S;fl-fx-modem.wav');
-    expect(rt.term.text()).toContain('A;Load;S=4;fl-fx-modem.wav');
-    p.ambient('hum');
-    expect(rt.term.text()).toContain('C;S;' + bedName('hum'));
+    p.intro('post');
+    expect(rt.term.text()).toContain('C;S;fl-fx-post.wav');
+    expect(rt.term.text()).toContain('A;Load;S=4;fl-fx-post.wav');
+    p.ambient('fans');
+    expect(rt.term.text()).toContain('C;S;' + bedName('fans'));
     expect(rt.term.text()).toContain(QUEUE_BED);
     expect(rt.term.text()).not.toContain(';L\x1b');
   });
@@ -344,7 +344,7 @@ describe('sound in the session', () => {
     const rt = createFakeRuntime();
     rt.term.replies.push(SINK);
     const cfg = defaultConfig();
-    cfg.tier = 'full'; cfg.color = '16'; cfg.core.sysopSecret = 'xyzzy'; cfg.view = 'classic';
+    cfg.tier = 'full'; cfg.color = '16'; cfg.core.sysopSecret = 'xyzzy'; cfg.view = 'coldstart';
     const t0 = rt.clock.now();
     const keys: { at: number; key: string }[] = [{ at: t0 + 300, key: ' ' }];
     let at = t0 + 2500;
@@ -388,7 +388,7 @@ describe('sound in the session', () => {
   it('a pinned view never rotates', () => {
     const rt = createFakeRuntime();
     const cfg = defaultConfig();
-    cfg.tier = 'full'; cfg.color = '16'; cfg.rotateSeconds = 30; cfg.view = 'classic';
+    cfg.tier = 'full'; cfg.color = '16'; cfg.rotateSeconds = 30; cfg.view = 'coldstart';
     const t0 = rt.clock.now();
     const keys: { at: number; key: string }[] = [{ at: t0 + 300, key: ' ' }, { at: t0 + 2500, key: 'n' }];
     let at = t0 + 70000;
@@ -396,6 +396,6 @@ describe('sound in the session', () => {
     keys.push({ at, key: 'Enter' }, { at: at + 300, key: 'ArrowDown' }, { at: at + 500, key: 'Enter' });
     rt.term.script = keys;
     const res = runSession(rt, cfg, createViews());
-    expect(res.view.id).toBe('classic');
+    expect(res.view.id).toBe('coldstart');
   });
 });
